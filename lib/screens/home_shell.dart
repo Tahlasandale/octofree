@@ -188,6 +188,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ),
               actions: [
                 TextButton(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    useSafeArea: true,
+                    builder: (_) => PrinterFormSheet(existing: activeProfile),
+                  ),
+                  child: const Text('Configurer'),
+                ),
+                TextButton(
                   onPressed: () => ref
                       .read(octoSessionProvider.notifier)
                       .connectToProfile(activeProfile),

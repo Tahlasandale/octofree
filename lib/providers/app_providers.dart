@@ -30,11 +30,13 @@ class ProfilesState {
     this.profiles = const [],
     this.activeProfileId,
     this.isLoaded = false,
+    this.revision = 0,
   });
 
   final List<PrinterProfile> profiles;
   final String? activeProfileId;
   final bool isLoaded;
+  final int revision;
 
   PrinterProfile? get activeProfile {
     if (profiles.isEmpty) return null;
@@ -51,6 +53,7 @@ class ProfilesState {
     String? activeProfileId,
     bool clearActiveProfile = false,
     bool? isLoaded,
+    int? revision,
   }) {
     return ProfilesState(
       profiles: profiles ?? this.profiles,
@@ -58,6 +61,7 @@ class ProfilesState {
           ? null
           : (activeProfileId ?? this.activeProfileId),
       isLoaded: isLoaded ?? this.isLoaded,
+      revision: revision ?? this.revision,
     );
   }
 }
@@ -109,6 +113,7 @@ class ProfilesNotifier extends Notifier<ProfilesState> {
       profiles: list,
       activeProfileId: profile.id,
       isLoaded: true,
+      revision: state.revision + 1,
     );
     await ref.read(persistenceProvider).saveProfiles(list);
   }
@@ -316,6 +321,7 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
   StreamSubscription<OctoSocketMessage>? _socketSub;
   PrintMonitorService? _monitor;
   String? _connectedProfileId;
+  int _connectedRevision = -1;
 
   @override
   OctoSessionState build() {
@@ -323,7 +329,10 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
     if (autoConnect) {
       ref.listen<ProfilesState>(profilesProvider, (previous, next) {
         final active = next.activeProfile;
-        if (active != null && active.id != _connectedProfileId) {
+        if (active != null &&
+            (active.id != _connectedProfileId ||
+                next.revision != _connectedRevision)) {
+          _connectedRevision = next.revision;
           unawaited(connectToProfile(active));
         } else if (active == null && _connectedProfileId != null) {
           disconnect();
@@ -384,17 +393,32 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
 
     try {
       final version = await rest.fetchVersion();
-      final serverSettings = await rest.fetchSettings();
-      final serial = await rest.fetchConnection();
+
+      // /api/settings requiert souvent la permission Admin (SETTINGS_READ) :
+      // on le rend non bloquant pour fonctionner même avec une clé utilisateur.
+      OctoServerSettings? serverSettings;
+      try {
+        serverSettings = await rest.fetchSettings();
+      } catch (_) {}
+
+      SerialConnectionInfo serial = const SerialConnectionInfo();
+      try {
+        serial = await rest.fetchConnection();
+      } catch (_) {}
+
+      final defaultStream = '${profile.normalizedBaseUrl}/webcam/?action=stream';
+      final defaultSnap = '${profile.normalizedBaseUrl}/webcam/?action=snapshot';
 
       state = state.copyWith(
         printer: state.printer.copyWith(
           connectionPhase: ConnectionPhase.connected,
           serverVersion: version.text.isNotEmpty ? version.text : version.server,
-          webcamStreamUrl:
-              profile.webcam.streamUrlOverride ?? serverSettings.webcamStreamUrl,
+          webcamStreamUrl: profile.webcam.streamUrlOverride ??
+              serverSettings?.webcamStreamUrl ??
+              defaultStream,
           webcamSnapshotUrl: profile.webcam.snapshotUrlOverride ??
-              serverSettings.webcamSnapshotUrl,
+              serverSettings?.webcamSnapshotUrl ??
+              defaultSnap,
           serialInfo: serial,
           lastUpdated: DateTime.now(),
           clearError: true,
@@ -402,7 +426,10 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
       );
 
       // Start WebSocket with passive session auth
-      final session = await rest.passiveLogin();
+      (String, String)? session;
+      try {
+        session = await rest.passiveLogin();
+      } catch (_) {}
       final socket = OctoPrintSocketClient(
         baseUrl: profile.normalizedBaseUrl,
         headers: rest.buildAuthHeaders(),
@@ -419,6 +446,18 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
       unawaited(refreshFiles());
       unawaited(_refreshSystemCommands());
       unawaited(_refreshJobOnce());
+    } on OctoPrintApiException catch (e) {
+      final friendly = e.isAuthError
+          ? 'Clé API manquante ou refusée (HTTP ${e.statusCode}). Ouvrez Modifier / Appairer pour configurer votre clé.'
+          : e.message;
+      state = state.copyWith(
+        printer: state.printer.copyWith(
+          connectionPhase: ConnectionPhase.error,
+          stateText: e.isAuthError ? 'Clé API requise' : 'Erreur de connexion',
+          errorMessage: friendly,
+        ),
+        lastActionError: friendly,
+      );
     } catch (e) {
       state = state.copyWith(
         printer: state.printer.copyWith(

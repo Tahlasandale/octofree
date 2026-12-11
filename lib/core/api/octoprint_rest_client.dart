@@ -530,6 +530,33 @@ class OctoPrintRestClient {
     });
   }
 
+  /// Vérifie les identifiants OctoPrint via `POST /api/login` (`user` + `pass`).
+  /// Lève [OctoPrintApiException] (403/401) si le mot de passe ou l'utilisateur est invalide.
+  Future<void> verifyLogin({
+    required String username,
+    required String password,
+  }) async {
+    return _guard(() async {
+      await _dio.post<Map<String, dynamic>>(
+        '/api/login',
+        data: <String, dynamic>{
+          'user': username,
+          'pass': password,
+          'remember': false,
+        },
+      );
+    });
+  }
+
+  /// Vérifie le mot de passe OctoPrint puis exécute `POST /api/system/commands/core/shutdown`.
+  Future<void> shutdownServerWithPassword({
+    required String username,
+    required String password,
+  }) async {
+    await verifyLogin(username: username, password: password);
+    await executeSystemCommand('core', 'shutdown');
+  }
+
   Future<Uint8List> fetchSnapshotBytes(String snapshotUrl) async {
     return _guard(() async {
       final resolved = resolveUrl(snapshotUrl) ?? snapshotUrl;

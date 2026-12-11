@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:octofree/core/api/octoprint_rest_client.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
 import 'package:octofree/screens/connect/connect_sheet.dart';
@@ -101,6 +102,30 @@ class SettingsScreen extends ConsumerWidget {
                         );
                       }
                     },
+                  ),
+                if (profilesState.activeProfile != null)
+                  ListTile(
+                    leading: Icon(
+                      Icons.power_settings_new_rounded,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    title: Text(
+                      'Éteindre le serveur (Shutdown)',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Confirmation par mot de passe OctoPrint requise',
+                    ),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => _ShutdownServerDialog(
+                        defaultUsername:
+                            ref.read(octoSessionProvider).connectedUsername ??
+                                '',
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -284,6 +309,159 @@ class _SettingsHeader extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
       ),
+    );
+  }
+}
+
+class _ShutdownServerDialog extends ConsumerStatefulWidget {
+  const _ShutdownServerDialog({required this.defaultUsername});
+
+  final String defaultUsername;
+
+  @override
+  ConsumerState<_ShutdownServerDialog> createState() =>
+      _ShutdownServerDialogState();
+}
+
+class _ShutdownServerDialogState
+    extends ConsumerState<_ShutdownServerDialog> {
+  late final TextEditingController _userController;
+  final TextEditingController _passController = TextEditingController();
+  bool _obscure = true;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _userController = TextEditingController(text: widget.defaultUsername);
+  }
+
+  @override
+  void dispose() {
+    _userController.dispose();
+    _passController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final user = _userController.text.trim();
+    final pass = _passController.text;
+    if (user.isEmpty || pass.isEmpty) {
+      setState(() {
+        _error = 'Renseignez votre identifiant et mot de passe OctoPrint.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      await ref
+          .read(octoSessionProvider.notifier)
+          .shutdownServerWithPassword(username: user, password: pass);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Commande d\'extinction envoyée au serveur OctoPrint.'),
+        ),
+      );
+    } on OctoPrintApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = e.isAuthError
+            ? 'Identifiant ou mot de passe OctoPrint incorrect (ou droit SYSTEM manquant).'
+            : e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      icon: Icon(Icons.power_settings_new_rounded, color: scheme.error),
+      title: const Text('Éteindre le serveur OctoPrint ?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Le Raspberry Pi / serveur hôte va s\'éteindre immédiatement. Confirmez avec votre mot de passe OctoPrint.',
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _userController,
+            enabled: !_submitting,
+            decoration: const InputDecoration(
+              labelText: 'Utilisateur OctoPrint',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _passController,
+            enabled: !_submitting,
+            obscureText: _obscure,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'Mot de passe OctoPrint',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              isDense: true,
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              ),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Éteindre'),
+        ),
+      ],
     );
   }
 }

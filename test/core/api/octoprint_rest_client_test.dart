@@ -418,6 +418,67 @@ void main() {
       expect(gcode, contains('G1 X10 Y10 E1.0'));
     });
 
+    test('shutdownServerWithPassword verifies /api/login then posts core/shutdown', () async {
+      final adapter = _FakeHttpClientAdapter((options, _) async {
+        if (options.method == 'POST' && options.path == '/api/login') {
+          return _jsonResponse({'name': 'pi', 'active': true, 'admin': true});
+        }
+        if (options.method == 'POST' &&
+            options.path == '/api/system/commands/core/shutdown') {
+          return ResponseBody.fromString('', 204);
+        }
+        return ResponseBody.fromString('', 404);
+      });
+
+      final client = OctoPrintRestClient(
+        profile: baseProfile,
+        apiKey: 'KEY',
+        httpClientAdapter: adapter,
+      );
+
+      await client.shutdownServerWithPassword(
+        username: 'pi',
+        password: 'secret',
+      );
+
+      expect(adapter.capturedRequests, hasLength(2));
+      expect(adapter.capturedRequests[0].path, '/api/login');
+      expect(adapter.capturedRequests[0].data, {
+        'user': 'pi',
+        'pass': 'secret',
+        'remember': false,
+      });
+      expect(
+        adapter.capturedRequests[1].path,
+        '/api/system/commands/core/shutdown',
+      );
+    });
+
+    test('shutdownServerWithPassword aborts on 403 login failure without calling shutdown', () async {
+      final adapter = _FakeHttpClientAdapter((options, _) async {
+        if (options.method == 'POST' && options.path == '/api/login') {
+          return ResponseBody.fromString('Forbidden', 403);
+        }
+        return ResponseBody.fromString('', 204);
+      });
+
+      final client = OctoPrintRestClient(
+        profile: baseProfile,
+        apiKey: 'KEY',
+        httpClientAdapter: adapter,
+      );
+
+      await expectLater(
+        () => client.shutdownServerWithPassword(
+          username: 'pi',
+          password: 'wrong',
+        ),
+        throwsA(isA<OctoPrintApiException>().having((e) => e.isAuthError, 'isAuthError', isTrue)),
+      );
+      expect(adapter.capturedRequests, hasLength(1));
+      expect(adapter.capturedRequests.first.path, '/api/login');
+    });
+
     test('uploadGcodeFile sends multipart form data', () async {
       final tmpDir = Directory.systemTemp.createTempSync('octofree_upload_test');
       addTearDown(() => tmpDir.deleteSync(recursive: true));

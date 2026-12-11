@@ -179,7 +179,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ouvrir la Web UI'), findsOneWidget);
+    expect(find.text('Éteindre le serveur (Shutdown)'), findsOneWidget);
     expect(find.text('Apparence (Material 3 / Pixel)'), findsOneWidget);
+
+    await tester.tap(find.text('Éteindre le serveur (Shutdown)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Éteindre le serveur OctoPrint ?'), findsOneWidget);
+    expect(find.text('Mot de passe OctoPrint'), findsOneWidget);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
       find.text('Alerte fin de la 3e couche'),

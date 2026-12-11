@@ -218,6 +218,7 @@ class OctoSessionState {
     this.manualWorkspaceMode,
     this.lastActionError,
     this.authHeaders = const {},
+    this.connectedUsername,
   });
 
   final PrinterStateSnapshot printer;
@@ -238,6 +239,7 @@ class OctoSessionState {
   final bool? manualWorkspaceMode;
   final String? lastActionError;
   final Map<String, String> authHeaders;
+  final String? connectedUsername;
 
   int? get currentLiveLayer {
     final index = gcodeIndex;
@@ -280,6 +282,7 @@ class OctoSessionState {
     String? lastActionError,
     bool clearLastActionError = false,
     Map<String, String>? authHeaders,
+    String? connectedUsername,
   }) {
     return OctoSessionState(
       printer: printer ?? this.printer,
@@ -306,6 +309,7 @@ class OctoSessionState {
           ? null
           : (lastActionError ?? this.lastActionError),
       authHeaders: authHeaders ?? this.authHeaders,
+      connectedUsername: connectedUsername ?? this.connectedUsername,
     );
   }
 }
@@ -430,6 +434,9 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
       try {
         session = await rest.passiveLogin();
       } catch (_) {}
+      if (session != null) {
+        state = state.copyWith(connectedUsername: session.$1);
+      }
       final socket = OctoPrintSocketClient(
         baseUrl: profile.normalizedBaseUrl,
         headers: rest.buildAuthHeaders(),
@@ -814,6 +821,22 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
 
   Future<void> executeSystemCommand(OctoSystemCommand cmd) =>
       _runAction((r) => r.executeSystemCommand(cmd.source, cmd.action));
+
+  Future<void> shutdownServerWithPassword({
+    required String username,
+    required String password,
+  }) async {
+    final rest = _restClient;
+    if (rest == null) {
+      throw const OctoPrintApiException(
+        message: 'Aucune connexion active vers le serveur OctoPrint.',
+      );
+    }
+    await rest.shutdownServerWithPassword(
+      username: username,
+      password: password,
+    );
+  }
 }
 
 final octoSessionProvider =

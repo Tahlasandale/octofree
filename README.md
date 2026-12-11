@@ -9,6 +9,9 @@
 </p>
 
 <p align="center">
+  <a href="https://tahlasandale.github.io/octofree/">
+    <img src="https://img.shields.io/badge/Site%20Officiel-GitHub%20Pages-1A6B32?style=for-the-badge&logo=githubpages&logoColor=white" alt="Site Officiel" />
+  </a>
   <a href="https://github.com/Tahlasandale/octofree/releases/latest/download/OctoFree.apk">
     <img src="https://img.shields.io/github/v/release/Tahlasandale/octofree?label=Download%20APK%20Android&style=for-the-badge&logo=android&logoColor=11111B&color=13C100" alt="Download APK" />
   </a>

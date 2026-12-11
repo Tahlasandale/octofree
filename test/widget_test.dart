@@ -1,0 +1,177 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:octofree/app.dart';
+import 'package:octofree/core/gcode/gcode_parser.dart';
+import 'package:octofree/core/models/models.dart';
+import 'package:octofree/core/notifications/print_monitor_service.dart';
+import 'package:octofree/core/storage/atomic_json_store.dart';
+import 'package:octofree/core/storage/secret_store.dart';
+import 'package:octofree/providers/app_providers.dart';
+
+const _sampleGcode = '''
+;LAYER:0
+G90
+M82
+G1 Z0.2 F1200
+G1 X60 Y60 F3000
+G1 X160 Y60 E5.0
+G1 X160 Y160 E10.0
+G1 X60 Y160 E15.0
+G1 X60 Y60 E20.0
+;LAYER:1
+G1 Z0.4 F1200
+G1 X70 Y70 F3000
+G1 X150 Y70 E25.0
+G1 X150 Y150 E30.0
+G1 X70 Y150 E35.0
+G1 X70 Y70 E40.0
+''';
+
+Widget _buildTestApp({
+  ProfilesState? profilesState,
+  OctoSessionState? sessionState,
+  AppSettings? settings,
+  int initialTab = 0,
+}) {
+  return ProviderScope(
+    overrides: [
+      persistenceProvider
+          .overrideWithValue(OctoFreePersistence(InMemoryAtomicJsonStore())),
+      secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+      notificationSinkProvider.overrideWithValue(const NoopNotificationSink()),
+      profilesProvider.overrideWith(
+        () => ProfilesNotifier(
+          initialState: profilesState ??
+              const ProfilesState(
+                profiles: [
+                  PrinterProfile(
+                    id: 'p1',
+                    name: 'Ender 3 Pro',
+                    baseUrl: 'http://100.92.29.40',
+                  ),
+                ],
+                activeProfileId: 'p1',
+                isLoaded: true,
+              ),
+        ),
+      ),
+      settingsProvider.overrideWith(
+        () => SettingsNotifier(initialSettings: settings ?? const AppSettings()),
+      ),
+      octoSessionProvider.overrideWith(
+        () => OctoSessionNotifier(
+          initialState: sessionState ??
+              OctoSessionState(
+                printer: PrinterStateSnapshot(
+                  connectionPhase: ConnectionPhase.connected,
+                  stateText: 'Impression',
+                  flags: const PrinterFlags(operational: true, printing: true),
+                  job: const JobState(
+                    fileName: 'benchy_0.2mm_PLA.gcode',
+                    fileOrigin: 'local',
+                    filePath: 'benchy_0.2mm_PLA.gcode',
+                    completion: 42.5,
+                    filePos: 145,
+                    printTimeSeconds: 1800,
+                    printTimeLeftSeconds: 2400,
+                  ),
+                  currentTemps: TemperatureSample(
+                    timestamp: DateTime.utc(2026, 12, 11, 22),
+                    tool0: const TemperatureReading(actual: 204.8, target: 205),
+                    bed: const TemperatureReading(actual: 60.1, target: 60),
+                  ),
+                ),
+                gcodeIndex: GcodeParser.parseString(_sampleGcode),
+                loadedGcodeKey: 'local/benchy_0.2mm_PLA.gcode',
+              ),
+          autoConnect: false,
+        ),
+      ),
+    ],
+    child: OctoFreeApp(initialTab: initialTab),
+  );
+}
+
+void main() {
+  testWidgets('Affiche l\'écran d\'accueil quand aucune imprimante n\'est configurée',
+      (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        profilesState: const ProfilesState(profiles: [], isLoaded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bienvenue sur OctoFree'), findsOneWidget);
+    expect(find.text('Connecter une imprimante'), findsOneWidget);
+  });
+
+  testWidgets('Navigation par swipe entre Tableau de bord et Contrôle',
+      (tester) async {
+    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Statut & Impression'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Déplacements X / Y / Z'), findsOneWidget);
+  });
+
+  testWidgets('Demande une confirmation avant Annuler l\'impression et M112',
+      (tester) async {
+    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.text('Annuler l\'impression ?'), findsOneWidget);
+
+    await tester.tap(find.text('Annuler').last);
+    await tester.pumpAndSettle();
+
+    // Aller dans l'onglet Contrôle et tester M112
+    await tester.tap(find.text('Contrôle'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('M112'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arrêt d\'urgence (M112) ?'), findsOneWidget);
+  });
+
+  testWidgets('Affiche la bannière hors ligne si déconnecté', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        sessionState: const OctoSessionState(
+          printer: PrinterStateSnapshot(
+            connectionPhase: ConnectionPhase.disconnected,
+            stateText: 'Hors ligne',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Hors ligne'), findsWidgets);
+  });
+
+  testWidgets('Ouvre les Paramètres et affiche les jalons couche 1 et couche 3',
+      (tester) async {
+    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Paramètres'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Apparence (Material 3 / Pixel)'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Alerte fin de la 3e couche'),
+      300,
+    );
+    expect(find.text('Alerte fin de la 1re couche'), findsOneWidget);
+    expect(find.text('Alerte fin de la 3e couche'), findsOneWidget);
+  });
+}

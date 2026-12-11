@@ -21,6 +21,29 @@
 
 ---
 
+## 📱 Aperçu de l'Application
+
+<table align="center">
+  <tr>
+    <td align="center"><strong>Tableau de bord (Impression & G-code)</strong></td>
+    <td align="center"><strong>Contrôle Marlin & Jog XYZ</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/dashboard_print.png" width="300" alt="Dashboard Impression" /></td>
+    <td><img src="docs/screenshots/control.png" width="300" alt="Contrôle Marlin" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Fichiers & Aperçu Couches</strong></td>
+    <td align="center"><strong>Paramètres (Material 3 & Notifs)</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/files.png" width="300" alt="Fichiers G-code" /></td>
+    <td><img src="docs/screenshots/settings.png" width="300" alt="Paramètres" /></td>
+  </tr>
+</table>
+
+---
+
 ## 🎯 Pourquoi OctoFree ?
 
 Sur Android, les clients OctoPrint modernes populaires (*OctoApp*, *Printoid*, *OctoRemote*) sont propriétaires avec des paywalls. **OctoFree** propose une alternative **100 % libre, gratuite et sans publicité**, pensée pour fonctionner directement sur un **OctoPrint nu (sans plugin)** en réseau local comme via **Tailscale / WireGuard / HTTPS**.

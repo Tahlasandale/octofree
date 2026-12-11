@@ -1,0 +1,844 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:octofree/core/gcode/gcode_layer_painter.dart';
+import 'package:octofree/core/models/models.dart';
+import 'package:octofree/providers/app_providers.dart';
+import 'package:octofree/theme/app_theme.dart';
+import 'package:octofree/widgets/common/confirm_dialog.dart';
+import 'package:octofree/widgets/webcam/mjpeg_viewer.dart';
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.title,
+    required this.icon,
+    required this.child,
+    this.trailing,
+  });
+
+  final String title;
+  final IconData icon;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 20, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WebcamDashboardCard extends ConsumerWidget {
+  const WebcamDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final profile = ref.watch(profilesProvider).activeProfile;
+    final webcamCfg = profile?.webcam ?? const WebcamConfig();
+
+    return _SectionCard(
+      title: 'Caméra Live',
+      icon: Icons.videocam_rounded,
+      child: MjpegViewer(
+        streamUrl: session.printer.webcamStreamUrl,
+        snapshotUrl: session.printer.webcamSnapshotUrl,
+        headers: session.authHeaders,
+        allowSelfSignedCert: profile?.allowSelfSignedCert ?? false,
+        webcamConfig: webcamCfg,
+        aspectRatio: compact ? 21 / 9 : 16 / 9,
+      ),
+    );
+  }
+}
+
+class GcodePreviewDashboardCard extends ConsumerWidget {
+  const GcodePreviewDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final profile = ref.watch(profilesProvider).activeProfile;
+    final scheme = Theme.of(context).colorScheme;
+    final index = session.gcodeIndex;
+    final liveLayer = session.currentLiveLayer;
+    final displayedLayerNum = session.inspectedLayer ?? liveLayer ?? 1;
+
+    final currentLayer = index?.layerForNumber(displayedLayerNum);
+    final previousLayer = displayedLayerNum > 1
+        ? index?.layerForNumber(displayedLayerNum - 1)
+        : null;
+    final isFollowingLive = session.inspectedLayer == null;
+
+    return _SectionCard(
+      title: 'Aperçu G-code',
+      icon: Icons.layers_rounded,
+      trailing: index != null && index.isNotEmpty
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isFollowingLive)
+                  TextButton(
+                    onPressed: () => ref
+                        .read(octoSessionProvider.notifier)
+                        .setInspectedLayer(null),
+                    child: const Text('Direct'),
+                  ),
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    'Couche $displayedLayerNum / ${index.totalLayers}',
+                    style: AppTheme.tabularStyle,
+                  ),
+                ),
+              ],
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: compact ? 150 : 220,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: ColoredBox(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                child: session.isLoadingGcode
+                    ? const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(strokeWidth: 2.5),
+                            SizedBox(height: 8),
+                            Text('Analyse des couches G-code…'),
+                          ],
+                        ),
+                      )
+                    : (index == null || index.isEmpty)
+                        ? Center(
+                            child: Text(
+                              'Lancez ou sélectionnez un G-code pour afficher les couches.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          )
+                        : CustomPaint(
+                            painter: GcodeLayerPainter(
+                              currentLayer: currentLayer,
+                              previousLayer: previousLayer,
+                              currentFilePos: isFollowingLive
+                                  ? session.printer.job.filePos
+                                  : null,
+                              bedWidthMm: profile?.bedWidthMm ?? 220,
+                              bedDepthMm: profile?.bedDepthMm ?? 220,
+                              bedOriginCenter:
+                                  profile?.bedOriginCenter ?? false,
+                              printedColor: scheme.primary,
+                              remainingColor: scheme.outlineVariant,
+                              previousLayerColor:
+                                  scheme.onSurfaceVariant.withValues(alpha: 0.2),
+                              bedGridColor:
+                                  scheme.outlineVariant.withValues(alpha: 0.4),
+                              nozzleColor: scheme.error,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+              ),
+            ),
+          ),
+          if (index != null && index.totalLayers > 1) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  'Z: ${currentLayer?.zHeight.toStringAsFixed(2) ?? "--"} mm',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelMedium
+                      ?.merge(AppTheme.tabularStyle),
+                ),
+                Expanded(
+                  child: Slider(
+                    value: displayedLayerNum
+                        .clamp(1, index.totalLayers)
+                        .toDouble(),
+                    min: 1,
+                    max: index.totalLayers.toDouble(),
+                    divisions: index.totalLayers - 1,
+                    onChanged: (v) {
+                      ref
+                          .read(octoSessionProvider.notifier)
+                          .setInspectedLayer(v.round());
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class JobStatusDashboardCard extends ConsumerWidget {
+  const JobStatusDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final printer = session.printer;
+    final job = printer.job;
+    final flags = printer.flags;
+    final completion = (job.completion ?? 0).clamp(0.0, 100.0);
+    final scheme = Theme.of(context).colorScheme;
+
+    return _SectionCard(
+      title: 'Statut & Impression',
+      icon: Icons.print_rounded,
+      trailing: Chip(
+        visualDensity: VisualDensity.compact,
+        backgroundColor: flags.printing
+            ? scheme.primaryContainer
+            : (flags.paused
+                ? scheme.tertiaryContainer
+                : scheme.surfaceContainerHighest),
+        label: Text(printer.stateText),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            job.hasFile ? job.fileName! : 'Aucun fichier sélectionné',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 10),
+          LinearProgressIndicator(
+            value: completion / 100.0,
+            minHeight: 10,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _MetricPill(
+                label: 'Progression',
+                value: '${completion.toStringAsFixed(1)} %',
+              ),
+              _MetricPill(
+                label: 'Couche',
+                value: session.currentLiveLayer != null &&
+                        session.totalLayers != null
+                    ? '${session.currentLiveLayer} / ${session.totalLayers}'
+                    : '--',
+              ),
+              _MetricPill(
+                label: 'Restant',
+                value: formatDurationFr(job.printTimeLeftSeconds),
+              ),
+            ],
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                if (!flags.isJobActive)
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: job.hasFile && flags.operational
+                          ? () =>
+                              ref.read(octoSessionProvider.notifier).startJob()
+                          : null,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Imprimer'),
+                    ),
+                  )
+                else ...[
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () =>
+                          ref.read(octoSessionProvider.notifier).togglePause(),
+                      icon: Icon(
+                        flags.paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                      ),
+                      label: Text(flags.paused ? 'Reprendre' : 'Pause'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: scheme.error,
+                      ),
+                      onPressed: () async {
+                        final ok = await showSafetyConfirmDialog(
+                          context,
+                          title: 'Annuler l\'impression ?',
+                          message:
+                              'L\'impression en cours sera immédiatement arrêtée et ne pourra pas être reprise.',
+                          confirmLabel: 'Annuler le print',
+                        );
+                        if (ok) {
+                          await ref
+                              .read(octoSessionProvider.notifier)
+                              .cancelJob();
+                        }
+                      },
+                      icon: const Icon(Icons.stop_rounded),
+                      label: const Text('Annuler'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MetricPill extends StatelessWidget {
+  const _MetricPill({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+        Text(
+          value,
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w600)
+              .merge(AppTheme.tabularStyle),
+        ),
+      ],
+    );
+  }
+}
+
+class TemperaturesDashboardCard extends ConsumerWidget {
+  const TemperaturesDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  Future<void> _showTempDialog(
+    BuildContext context,
+    String label,
+    double currentTarget,
+    ValueChanged<double> onSubmit,
+  ) async {
+    final controller = TextEditingController(
+      text: currentTarget.toStringAsFixed(0),
+    );
+    final value = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Consigne $label'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            suffixText: '°C',
+            hintText: '0 à 280',
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(0.0),
+            child: const Text('Éteindre (0°C)'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = double.tryParse(controller.text.trim());
+              Navigator.of(ctx).pop(parsed);
+            },
+            child: const Text('Appliquer'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+
+    if (value != null && value >= 0 && value <= 320) {
+      onSubmit(value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final temps = session.printer.currentTemps;
+    final history = session.printer.tempHistory;
+    final scheme = Theme.of(context).colorScheme;
+
+    final nozzleActual = temps?.tool0.actual ?? 0;
+    final nozzleTarget = temps?.tool0.target ?? 0;
+    final bedActual = temps?.bed.actual ?? 0;
+    final bedTarget = temps?.bed.target ?? 0;
+
+    return _SectionCard(
+      title: 'Températures',
+      icon: Icons.thermostat_rounded,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _TempTile(
+                  label: 'Buse',
+                  actual: nozzleActual,
+                  target: nozzleTarget,
+                  color: scheme.error,
+                  onTap: () => _showTempDialog(
+                    context,
+                    'Buse',
+                    nozzleTarget,
+                    (v) => ref.read(octoSessionProvider.notifier).setToolTarget(v),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TempTile(
+                  label: 'Plateau',
+                  actual: bedActual,
+                  target: bedTarget,
+                  color: scheme.primary,
+                  onTap: () => _showTempDialog(
+                    context,
+                    'Plateau',
+                    bedTarget,
+                    (v) => ref.read(octoSessionProvider.notifier).setBedTarget(v),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (!compact && history.length >= 2) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 120,
+              child: LineChart(
+                LineChartData(
+                  minY: 0,
+                  maxY: 260,
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: 50,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: scheme.outlineVariant.withValues(alpha: 0.35),
+                      strokeWidth: 1,
+                    ),
+                  ),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 34,
+                        interval: 100,
+                        getTitlesWidget: (v, _) => Text(
+                          '${v.toInt()}°',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.merge(AppTheme.tabularStyle),
+                        ),
+                      ),
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  lineBarsData: [
+                    LineChartBarData(
+                      isCurved: true,
+                      dotData: const FlDotData(show: false),
+                      color: scheme.error,
+                      barWidth: 2.5,
+                      spots: [
+                        for (var i = 0; i < history.length; i++)
+                          FlSpot(i.toDouble(), history[i].tool0.actual),
+                      ],
+                    ),
+                    LineChartBarData(
+                      isCurved: true,
+                      dotData: const FlDotData(show: false),
+                      color: scheme.primary,
+                      barWidth: 2.5,
+                      spots: [
+                        for (var i = 0; i < history.length; i++)
+                          FlSpot(i.toDouble(), history[i].bed.actual),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TempTile extends StatelessWidget {
+  const _TempTile({
+    required this.label,
+    required this.actual,
+    required this.target,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final double actual;
+  final double target;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Ink(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+                Text(label, style: Theme.of(context).textTheme.labelMedium),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${actual.toStringAsFixed(1)}° / ${target.toStringAsFixed(0)}°C',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600)
+                  .merge(AppTheme.tabularStyle),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class LiveTuningDashboardCard extends ConsumerWidget {
+  const LiveTuningDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final step = ref.watch(settingsProvider).babystepStepMm;
+    final notifier = ref.read(octoSessionProvider.notifier);
+
+    return _SectionCard(
+      title: 'Réglages Live',
+      icon: Icons.tune_rounded,
+      child: Column(
+        children: [
+          _TuningRow(
+            label: 'Vitesse (Feedrate)',
+            valueText: '${session.feedratePercent} %',
+            onMinus: () =>
+                notifier.setFeedrate((session.feedratePercent - 10).clamp(20, 300)),
+            onPlus: () =>
+                notifier.setFeedrate((session.feedratePercent + 10).clamp(20, 300)),
+          ),
+          _TuningRow(
+            label: 'Débit (Flowrate)',
+            valueText: '${session.flowratePercent} %',
+            onMinus: () =>
+                notifier.setFlowrate((session.flowratePercent - 5).clamp(50, 200)),
+            onPlus: () =>
+                notifier.setFlowrate((session.flowratePercent + 5).clamp(50, 200)),
+          ),
+          _TuningRow(
+            label: 'Ventilateur',
+            valueText: '${session.fanPercent} %',
+            onMinus: () =>
+                notifier.setFanPercent((session.fanPercent - 25).clamp(0, 100)),
+            onPlus: () =>
+                notifier.setFanPercent((session.fanPercent + 25).clamp(0, 100)),
+          ),
+          _TuningRow(
+            label: 'Babystep Z (M290)',
+            valueText:
+                '${session.babystepOffsetMm >= 0 ? "+" : ""}${session.babystepOffsetMm.toStringAsFixed(2)} mm',
+            onMinus: () => notifier.babystepZ(-step),
+            onPlus: () => notifier.babystepZ(step),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TuningRow extends StatelessWidget {
+  const _TuningRow({
+    required this.label,
+    required this.valueText,
+    required this.onMinus,
+    required this.onPlus,
+  });
+
+  final String label;
+  final String valueText;
+  final VoidCallback onMinus;
+  final VoidCallback onPlus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          IconButton.filledTonal(
+            visualDensity: VisualDensity.compact,
+            onPressed: onMinus,
+            icon: const Icon(Icons.remove, size: 18),
+          ),
+          SizedBox(
+            width: 76,
+            child: Text(
+              valueText,
+              textAlign: TextAlign.center,
+              style: AppTheme.tabularStyle.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton.filledTonal(
+            visualDensity: VisualDensity.compact,
+            onPressed: onPlus,
+            icon: const Icon(Icons.add, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class QuickControlsDashboardCard extends ConsumerWidget {
+  const QuickControlsDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final presets = ref.watch(settingsProvider).temperaturePresets;
+    final notifier = ref.read(octoSessionProvider.notifier);
+
+    return _SectionCard(
+      title: 'Contrôles Rapides',
+      icon: Icons.gamepad_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.home_rounded, size: 18),
+                label: const Text('Home XYZ'),
+                onPressed: () => notifier.home(['x', 'y', 'z']),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.power_settings_new_rounded, size: 18),
+                label: const Text('Moteurs OFF'),
+                onPressed: () => notifier.sendGcode(['M84']),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.arrow_upward_rounded, size: 18),
+                label: const Text('Z +10 mm'),
+                onPressed: () => notifier.jog(z: 10),
+              ),
+            ],
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Presets de chauffe',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final p in presets)
+                  FilledButton.tonal(
+                    onPressed: () {
+                      notifier.setToolTarget(p.nozzle);
+                      notifier.setBedTarget(p.bed);
+                    },
+                    child: Text(
+                      '${p.name} (${p.nozzle.toInt()}/${p.bed.toInt()}°)',
+                      style: AppTheme.tabularStyle,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class MacrosDashboardCard extends ConsumerWidget {
+  const MacrosDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final macros = ref.watch(settingsProvider).macros;
+    final notifier = ref.read(octoSessionProvider.notifier);
+
+    return _SectionCard(
+      title: 'Macros G-code',
+      icon: Icons.bolt_rounded,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final macro in macros)
+            FilledButton.tonal(
+              onPressed: () async {
+                if (macro.confirmBeforeRun) {
+                  final ok = await showSafetyConfirmDialog(
+                    context,
+                    title: 'Exécuter « ${macro.name} » ?',
+                    message: 'Commandes : ${macro.commands.join(", ")}',
+                    confirmLabel: 'Exécuter',
+                    isDestructive: false,
+                  );
+                  if (!ok) return;
+                }
+                await notifier.sendGcode(macro.commands);
+              },
+              child: Text(macro.name),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class PrinterConnectionDashboardCard extends ConsumerWidget {
+  const PrinterConnectionDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final serial = session.printer.serialInfo;
+    final isOpen = session.printer.flags.operational;
+    final notifier = ref.read(octoSessionProvider.notifier);
+
+    return _SectionCard(
+      title: 'Connexion Série Imprimante',
+      icon: Icons.usb_rounded,
+      trailing: Chip(
+        visualDensity: VisualDensity.compact,
+        label: Text(serial.state),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Port : ${serial.port ?? "AUTO"} • ${serial.baudrate ?? "AUTO"} bps',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: isOpen
+                ? () => notifier.disconnectSerial()
+                : () => notifier.connectSerial(),
+            child: Text(isOpen ? 'Déconnecter' : 'Connecter'),
+          ),
+        ],
+      ),
+    );
+  }
+}

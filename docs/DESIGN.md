@@ -1,169 +1,218 @@
-# Document de Conception — OctoFree (Client OctoPrint Flutter)
+# Document de Conception — OctoFree (Client OctoPrint Android en Flutter)
 
-> **Statut** : Conception initiale (v0.1)  
-> **Cible principale** : Android (Flutter 3.47.7 / Dart 3.13.5)  
-> **Licence** : GPL-3.0 (100 % libre, gratuit, sans télémétrie ni paywall)
-
----
-
-## 1. Vision & Positionnement
-
-### Constat
-Sur Android, il n'existe pas de client OctoPrint open source moderne activement maintenu :
-- Les applications populaires (*OctoApp*, *Printoid*, *OctoRemote*) sont **closed-source** avec fonctionnalités payantes.
-- Les anciens projets open source Android (*bq/OctoPrint-AndroidApp*, *nairbspace/octoandroid*, *kenthinson/OpenOcto*) sont abandonnés depuis 2017–2020.
-- *Mobileraker* est une excellente vitrine d'architecture Flutter moderne, mais cible **Klipper/Moonraker** et utilise désormais une licence propriétaire non-commerciale (*Mobileraker License v2*).
-- *OctoPod* (`gdombiak/OctoPod`, Apache-2.0) est la référence open source la plus complète pour l'API OctoPrint et ses plugins, mais reste exclusivement iOS/Apple.
-
-### Objectif d'OctoFree
-Combiner le meilleur de ces trois mondes dans une application **Flutter 100 % libre** :
-1. **Ergonomie OctoApp** : 3 workspaces clairs (*Connect* → *Prepare* → *Print*) qui s'adaptent automatiquement à l'état de l'imprimante.
-2. **Robustesse protocole OctoPod** : implémentation complète et résiliente de l'API REST OctoPrint, du flux temps réel `/sockjs/websocket`, de l'appairage `appkeys` et des plugins communautaires.
-3. **Qualité d'ingénierie moderne** : architecture modulaire Riverpod + Freezed + Dio, TDD strict, persistance zéro-perte, et releases APK automatisées par GitHub Actions.
+> **Statut** : Conception verrouillée — prêt pour implémentation TDD One-Shot (v1.0.0)  
+> **Cible** : Android (Flutter 3.47.7 / Dart 3.13.5)  
+> **Langue** : Français uniquement  
+> **Design System** : Google Material 3 + Material You (`dynamic_color`, style Google Pixel)  
+> **Licence** : GPL-3.0 (100 % libre, gratuit, sans publicité ni télémétrie)
 
 ---
 
-## 2. Architecture Logicielle
+## 1. Vision & Objectifs Produit
 
-### 2.1 Découpage en couches (`lib/`)
+**OctoFree** est un client mobile Android 100 % open source pour **OctoPrint**, conçu pour fonctionner **sans aucun plugin requis côté serveur** (OctoPrint nu / stock), aussi bien sur le réseau local que derrière un VPN (**Tailscale**, WireGuard) ou un reverse proxy HTTPS / Basic Auth.
 
+### Piliers produit non négociables
+1. **Design Google Pixel (Material 3 + Material You)** : sobre, natif, épuré, utilisant `dynamic_color` (couleurs extraites du fond d'écran sur Android 12+), choix de thème (**Système / Clair / Sombre**) et couleur d'accent de secours **paramétrable**.
+2. **Modularité inspirée d'OctoPrint** : un maximum d'éléments configurables, en particulier les **widgets du Tableau de bord** (afficher/masquer, réordonner par glisser-déposer, mode compact/étendu, profils distincts en mode *Préparation* et *Impression*).
+3. **Deux priorités fonctionnelles cœur** :
+   - **Aperçu G-code couche par couche en direct** (Canvas 2D Flutter pur, zéro plugin requis) montrant la progression réelle de la buse et de la couche en cours.
+   - **Caméra live** (MJPEG fluide, rotation, miroir, plein écran, zoom, multi-caméras, fallback snapshot).
+4. **Notifications Android riches style OctoApp (sans serveur tiers)** : barre de progression persistante en cours d'impression + alertes par jalons (**fin de 1re couche**, **fin de 3e couche**, **fin d'impression**, pause/erreur), détectées nativement grâce à l'index G-code + `progress.filepos`.
+5. **Qualité & Fiabilité** : développement en **TDD strict** (tests locaux exhaustifs), persistance zéro-perte, mises à jour APK sans désinstallation (keystore release fixe) et CI/CD GitHub Actions rapide (build APK + Release + screenshots auto).
+
+---
+
+## 2. Expérience Utilisateur & Navigation
+
+### 2.1 Navigation par Swipe (`PageView`) + `NavigationBar` Material 3
+* **4 onglets principaux** sans redondance, accessibles à la fois par la `NavigationBar` Material 3 en bas **et par swipe horizontal fluide** de gauche à droite :
+  1. **Tableau de bord** *(basculement automatique intelligent entre la disposition **Préparation** quand l'imprimante est idle et la disposition **Impression** quand un print est actif — avec bouton de bascule manuelle si besoin)*
+  2. **Contrôle** *(Jog X/Y/Z, Home, moteurs, préchauffage + presets Marlin, extrusion/rétraction, réglages live Feedrate/Flowrate/Fan/Babystep, macros G-code)*
+  3. **Fichiers** *(arborescence locale + SD, tri/recherche, upload, lancement, suppression, aperçu G-code avant impression)*
+  4. **Terminal** *(console G-code temps réel, filtres température/bruit, saisie rapide, historique de commandes, commandes système)*
+* **Paramètres** : accessibles directement depuis l'icône d'engrenage dans l'AppBar (et depuis l'écran de connexion), pour garder la navigation par swipe dédiée au pilotage.
+* **Sélecteur d'imprimante** : pilule Material 3 dans l'AppBar affichant le nom de l'imprimante active + pastille d'état (`Connectée`, `Impression`, `Reconnexion…`, `Hors ligne`) permettant de basculer entre plusieurs instances OctoPrint en un tap.
+
+### 2.2 Widgets Configurables du Tableau de bord (Style OctoPrint)
+Chaque widget est une carte Material 3 indépendante (`Card.filled` / `surfaceContainerLow`) que l'utilisateur peut **activer, masquer, réordonner (drag & drop) et configurer (compact / étendu)** indépendamment pour le mode **Préparation** et le mode **Impression** :
+
+| Widget | Description | Défaut *Préparation* | Défaut *Impression* |
+| :--- | :--- | :---: | :---: |
+| **Caméra Live** | Flux MJPEG, rotation 0/90/180/270°, flip H/V, plein écran, pinch-to-zoom, snapshot | Visible | Visible (en haut) |
+| **Aperçu G-code (Couches)** | Rendu 2D temps réel de la couche courante (imprimé vs restant) + sélecteur de couche | Masqué | Visible |
+| **Statut & Progression Job** | Nom du fichier, barre linéaire/circulaire, %, couche `X/Y`, temps écoulé, ETA, Pause/Resume/Cancel | Compact | Visible |
+| **Températures & Graphique** | Buse, plateau (et chambre si présent), consignes éditables en 1 tap + courbe live `fl_chart` | Visible | Visible |
+| **Réglages Live** | Curseurs/paliers Feedrate (%), Flowrate (%), Ventilateur (%), Babystep Z (`M290`) | Masqué | Visible |
+| **Contrôles Rapides / Jog** | Pad X/Y/Z compact, Home, désactivation moteurs (`M84`), presets chauffe (PLA/PETG/ABS/TPU) | Visible | Masqué |
+| **Macros G-code** | Boutons personnalisables (ex. Charger/Décharger filament, Nivellement, Nettoyer buse) | Visible | Masqué |
+| **Connexion Imprimante** | Port série, baudrate, profil, boutons Connecter / Déconnecter (comme panneau OctoPrint) | Visible si déconnecté | Masqué |
+
+### 2.3 Design System Material 3 / Google Pixel
+* **Dynamic Color** : utilise `dynamic_color` (`ColorScheme.fromDynamicColor`) pour adopter nativement la palette Monet du téléphone (Pixel / Android 12+).
+* **Fallback & Personnalisation** : sélecteur dans les Paramètres :
+  - Mode d'affichage : **Système**, **Clair**, **Sombre** (AMOLED optionnel).
+  - Couleurs dynamiques du fond d'écran : **Activé / Désactivé**.
+  - Couleur d'accent de secours (si Dynamic Color désactivé ou Android < 12) : **Vert OctoPrint (`#13C100`)**, Bleu Pixel (`#1A73E8`), Indigo, Ambre, Corail, Sarcelle.
+* **Typographie** : Roboto / Google Sans style Material 3 avec **chiffres tabulaires (`tabularFigures`)** sur toutes les températures, pourcentages, coordonnées et chronos pour zéro saut visuel.
+* **Sécurité matérielle** : confirmation explicite obligatoire pour **Annuler l'impression**, **Arrêt d'urgence (`M112`)**, **Redémarrage/Extinction hôte** et **Suppression de fichier**.
+
+---
+
+## 3. Architecture Logicielle & Stack Technique
+
+### 3.1 Arborescence `lib/`
 ```text
 lib/
 ├── main.dart
 ├── app.dart
 ├── core/
-│   ├── api/                  # Client REST (Dio), WebSocket (/sockjs/websocket), AppKeys
-│   │   ├── octoprint_rest_client.dart
-│   │   ├── octoprint_socket_client.dart
-│   │   ├── appkeys_service.dart
-│   │   └── mdns_discovery_service.dart
-│   ├── models/               # Modèles immuables Freezed + json_serializable
+│   ├── api/
+│   │   ├── octoprint_rest_client.dart      # Client Dio (REST /api/*)
+│   │   ├── octoprint_socket_client.dart    # Client WebSocket (/sockjs/websocket)
+│   │   ├── appkeys_service.dart            # Flux /plugin/appkeys/*
+│   │   └── mdns_discovery_service.dart     # Découverte LAN _octoprint._tcp
+│   ├── gcode/
+│   │   ├── gcode_parser.dart               # Parseur G-code pur Dart (exécuté en Isolate)
+│   │   ├── gcode_layer_index.dart          # Index couche -> [startByte, endByte, Z, segments]
+│   │   └── gcode_layer_painter.dart        # CustomPainter 2D ultra-rapide
+│   ├── models/                             # Modèles immuables (JSON strictement additif)
 │   │   ├── printer_profile.dart
 │   │   ├── printer_state.dart
 │   │   ├── job_state.dart
-│   │   ├── temperature_point.dart
+│   │   ├── temperature_sample.dart
 │   │   ├── octo_file.dart
-│   │   └── terminal_line.dart
-│   ├── storage/              # Persistance atomique JSON + FlutterSecureStorage
-│   │   ├── profile_storage.dart
-│   │   └── settings_storage.dart
-│   └── logging/              # Talker (logs réseau, socket, erreurs)
-├── providers/                # State Management (Riverpod)
-│   ├── profiles_provider.dart
-│   ├── connection_provider.dart
-│   ├── printer_state_provider.dart
-│   ├── job_provider.dart
-│   ├── files_provider.dart
-│   ├── terminal_provider.dart
-│   └── settings_provider.dart
-├── theme/                    # Thème Catppuccin Mocha + composants design system
-│   ├── app_theme.dart
-│   └── app_colors.dart
-├── widgets/                  # Composants réutilisables (jauges, cartes temp, jog pad, webcam)
-└── screens/                  # Écrans principaux par workspace
-    ├── connect/
-    ├── prepare/
-    ├── print/
-    ├── files/
-    ├── terminal/
-    └── settings/
+│   │   ├── dashboard_layout.dart
+│   │   ├── gcode_macro.dart
+│   │   └── app_settings.dart
+│   ├── storage/
+│   │   ├── atomic_json_store.dart          # Écritures .tmp + rename() + .prev.json + Anti-Wipe
+│   │   └── secret_store.dart               # Wrapper FlutterSecureStorage (clés API / Basic Auth)
+│   └── notifications/
+│       ├── print_monitor_service.dart      # Suivi progression + détection jalons couches
+│       └── notification_service.dart       # Notifications Android persistantes + alertes
+├── providers/                              # State Management (Riverpod)
+├── theme/                                  # ThemeData Material 3 + Dynamic Color
+├── widgets/
+│   ├── dashboard/                          # Les 8 widgets modulaires configurables
+│   ├── webcam/                             # Lecteur MJPEG + Snapshot + Plein écran
+│   └── common/                             # Dialogues de confirmation, badges état, etc.
+└── screens/
+    ├── home_shell.dart                     # NavigationBar M3 + PageView swipeable
+    ├── connect/                            # Onboarding, mDNS, AppKeys, profils
+    ├── dashboard/                          # Dashboard adaptatif + éditeur de layout
+    ├── control/                            # Contrôle complet Marlin
+    ├── files/                              # Explorateur local/SD + upload + aperçu G-code
+    ├── terminal/                           # Console G-code live + commandes système
+    └── settings/                           # Thème Pixel, notifications, presets, diagnostics
 ```
 
-### 2.2 Stack Technique (100 % dépendances libres)
+### 3.2 Dépendances 100 % libres (MIT / BSD / Apache-2.0)
 
-| Domaine | Package | Licence | Justification |
-| :--- | :--- | :--- | :--- |
-| State Management | `hooks_riverpod` + `riverpod_annotation` | MIT | Réactif, testable sans contexte Flutter, idéal pour les flux temps réel |
-| Modèles & JSON | `freezed_annotation` + `json_serializable` | MIT / BSD | Immuabilité, `copyWith`, parsing défensif des payloads OctoPrint |
-| Navigation | `go_router` | BSD-3 | Routage déclaratif, redirection automatique selon l'état de connexion |
-| HTTP / REST | `dio` | MIT | Intercepteurs (`X-Api-Key`, Basic Auth, custom headers), gestion SSL/VPN, upload multipart |
-| WebSocket | `web_socket_channel` | BSD-3 | Connexion directe sur `ws(s)://<host>/sockjs/websocket` |
-| Découverte LAN | `bonsoir` | MIT | Découverte mDNS `_octoprint._tcp` sur Android |
-| Webcam | `flutter_mjpeg` (ou lecteur multipart Dio) | MIT | Streaming MJPEG avec pause automatique hors écran et support headers |
-| Graphiques | `fl_chart` | MIT | Courbes de température fluides sans restriction de licence commerciale |
-| Stockage sécurisé | `flutter_secure_storage` | BSD-3 | Stockage chiffré (Android Keystore) des clés API et mots de passe Basic Auth |
-| Diagnostics | `talker_flutter` + `talker_dio_logger` | MIT | Inspection in-app des requêtes REST et événements WebSocket |
-| Notifications | `flutter_local_notifications` | BSD-3 | Alertes locales sans dépendance obligatoire à Firebase |
+| Domaine | Package | Usage |
+| :--- | :--- | :--- |
+| State Management | `flutter_riverpod` | État réactif testable sans contexte Flutter |
+| Réseau REST | `dio` | Intercepteurs (`X-Api-Key`, Basic Auth, custom headers), timeouts Tailscale, upload multipart, tolérance SSL auto-signé configurable |
+| Temps réel | `web_socket_channel` | Flux `/sockjs/websocket` + reconnexion exponentielle bornée |
+| Découverte LAN | `bonsoir` | Scan mDNS `_octoprint._tcp` |
+| Design Material You | `dynamic_color` | Palette dynamique Google Pixel Android 12+ |
+| Graphiques | `fl_chart` (MIT) | Courbes de température buse / plateau / chambre |
+| Stockage sécurisé | `flutter_secure_storage` | Clés API et identifiants Basic Auth dans Android Keystore |
+| Stockage local | `path_provider` | Fichiers JSON atomiques (`profiles.json`, `settings.json`, cache G-code) |
+| Fichiers & QR | `file_picker`, `mobile_scanner` | Upload `.gcode` depuis Android + scan QR code de clé API |
+| Notifications | `flutter_local_notifications` + `flutter_foreground_task` | Barre de progression persistante + alertes jalons en arrière-plan |
 
----
-
-## 3. Spécification du Protocole OctoPrint
-
-### 3.1 Connexion & Authentification
-1. **Flux `Application Keys` (recommandé)** :
-   - `GET /plugin/appkeys/probe` → vérifie `204 No Content`.
-   - `POST /plugin/appkeys/request` avec `{"app": "OctoFree"}` → reçoit `201 Created` + header `Location`.
-   - Polling toutes les 1 s sur `Location` : `202 Accepted` (en attente), `200 OK` avec `{"api_key": "..."}` (validé), `404` (refusé/expiré).
-2. **Saisie manuelle / QR code** :
-   - URL (`http://` ou `https://`, compatible IP Tailscale `100.x.y.z`), clé API (`X-Api-Key`), Basic Auth optionnel, headers HTTP personnalisés (reverse proxy) et option certificat auto-signé (avec avertissement explicite).
-3. **Handshake WebSocket (`/sockjs/websocket`)** :
-   - Récupération d'une session via `POST /api/login` (`{"passive": true}`) avec `X-Api-Key` pour obtenir `name` + `session`.
-   - Ouverture de `ws(s)://<host>/sockjs/websocket`.
-   - Envoi immédiat de `{"auth": "<name>:<session>"}` pour activer les messages temps réel (`current`, `history`, `event`, `plugin`).
-   - Reconnexion exponentielle bornée (1s → 2s → 4s → 8s → 15s max) + génération de connexion (`connectGeneration`) pour éviter toute course entre reconnexions (pattern éprouvé d'OctoPod).
-
-### 3.2 Endpoints REST MVP
-- **Serveur & Connexion** : `GET /api/version`, `GET /api/settings`, `GET /api/connection`, `POST /api/connection`
-- **Imprimante** : `GET /api/printer`, `POST /api/printer/printhead` (`jog`, `home`, `feedrate`), `POST /api/printer/tool` (`target`, `extrude`, `flowrate`), `POST /api/printer/bed` (`target`), `POST /api/printer/command` (G-code brut / macros)
-- **Jobs** : `GET /api/job`, `POST /api/job` (`start`, `pause`, `resume`, `cancel`)
-- **Fichiers** : `GET /api/files?recursive=true`, `POST /api/files/local` (upload), `POST /api/files/{location}/{path}` (`select` + `print`), `DELETE /api/files/{location}/{path}`
-- **Système & Timelapses** : `GET /api/system/commands`, `POST /api/system/commands/{source}/{action}`, `GET /api/timelapse`
+*(Aucune dépendance propriétaire ni Firebase : 100 % autonome et compilable librement.)*
 
 ---
 
-## 4. Design System & UX
+## 4. Spécifications Techniques Critiques
 
-### 4.1 Direction Visuelle
-- **Palette** : **Catppuccin Mocha** sombre (`#11111B` Crust, `#181825` Mantle, `#1E1E2E` Base, `#313244` Surface0, `#CDD6F4` Text, `#89B4FA` Blue, `#A6E3A1` Green, `#F9E2AF` Yellow, `#FAB387` Peach, `#F38BA8` Red) — lisible dans un atelier sombre ou de nuit sans éblouir.
-- **Typographie** : police lisible avec chiffres tabulaires (`fontFeatures: [FontFeature.tabularFigures()]`) pour les températures, pourcentages et chronomètres afin d'éviter tout tremblement visuel lors des mises à jour temps réel.
-- **Navigation** : `BottomNavigationBar` avec `type: BottomNavigationBarType.fixed` (4 onglets : *Imprimante*, *Fichiers*, *Terminal*, *Paramètres*) + sélecteur d'imprimante rapide dans l'AppBar.
+### 4.1 Protocole OctoPrint (Zéro Plugin Requis)
+1. **Appairage `Application Keys`** :
+   - `GET /plugin/appkeys/probe` (`204`) → `POST /plugin/appkeys/request` (`{"app": "OctoFree"}`) → polling 1 s sur `Location` (`202` en attente → `200` avec `api_key`, ou `404` refusé).
+   - Fallback manuel + scan QR code + Basic Auth + headers HTTP custom + option certificat HTTPS auto-signé.
+2. **Temps réel `/sockjs/websocket`** :
+   - Récupération de session passive via `POST /api/login` (`{"passive": true}` + `X-Api-Key`) → `{name, session}`.
+   - Ouverture de `ws(s)://<host>/sockjs/websocket` puis envoi immédiat de `{"auth": "<name>:<session>"}`.
+   - Consommation des messages `current`, `history`, `event`, `slicingProgress`.
+   - Reconnexion exponentielle (1 s → 2 s → 4 s → 8 s → 15 s max) avec compteur `connectGeneration` (pattern OctoPod anti-socket orphelin).
+3. **Commandes Firmware Marlin (toutes éditables dans Paramètres)** :
+   - Températures : REST `/api/printer/tool`, `/api/printer/bed`, `/api/printer/chamber`
+   - Mouvements : REST `/api/printer/printhead` (`jog`, `home`, `feedrate`)
+   - Extrusion / Flow : REST `/api/printer/tool` (`extrude`, `flowrate`)
+   - Ventilateur : `M106 S<0-255>` / `M107` via `/api/printer/command`
+   - Babystepping Z : `M290 Z<offset>` (paliers ±0.01 / ±0.02 / ±0.05 / ±0.10 mm)
+   - Moteurs off : `M84` (ou `M18`)
+   - Arrêt d'urgence : `M112` (toujours avec confirmation explicite)
+   - Presets par défaut : **PLA** (200°C / 60°C), **PETG** (235°C / 75°C), **ABS** (245°C / 100°C), **TPU** (220°C / 50°C), **Refroidir** (0°C / 0°C).
 
-### 4.2 Garde-fous Sécurité Impression 3D
-- **Confirmation explicite** (dialogue ou glisser-pour-confirmer) obligatoire pour :
-  - Annuler une impression (`Cancel`)
-  - Arrêt d'urgence (`M112`)
-  - Redémarrage / Extinction du serveur hôte (`/api/system/commands`)
-  - Suppression de fichier G-code
-- **Indicateur d'état persistant** : bannière/pastille claire indiquant `Connecté`, `Reconnexion…` ou `Hors ligne` (jamais de valeurs périmées présentées comme temps réel).
-- **Économie batterie & bande passante** : mise en pause automatique du flux MJPEG et gestion propre du WebSocket sur `AppLifecycleState.paused`.
+### 4.2 Aperçu G-code Couche par Couche (Sans Plugin)
+Comment afficher la couche exacte et la progression visuelle sur un **OctoPrint nu** :
+1. Lorsqu'un job est actif (ou qu'un fichier est ouvert dans *Fichiers*), OctoFree télécharge le `.gcode` en streaming via `GET /downloads/files/{origin}/{path}` (mis en cache local avec vérification de taille/date pour ne jamais le retélécharger inutilement).
+2. Un parseur Dart pur exécuté dans un **`Isolate`** (zéro freeze UI) parcourt le fichier ligne par ligne en suivant l'offset octet exact (`byteOffset`) :
+   - Détecte les changements de couche via `G0`/`G1` avec nouvelle hauteur `Z` + extrusion (`E` positif), ainsi que les commentaires slicer (`;LAYER:`, `;LAYER_CHANGE`, `;Z:`) quand présents.
+   - Enregistre pour chaque couche : `layerIndex`, `zHeight`, `startByte`, `endByte`, et la liste compacte des segments d'extrusion `(x1, y1, x2, y2, byteOffset)` + déplacements (optionnels).
+3. En cours d'impression, à chaque tick WebSocket (`progress.filepos`) :
+   - Recherche binaire `O(log N)` de la couche courante à partir de `filepos` → on connaît immédiatement **`currentLayer / totalLayers`** sans aucun plugin !
+   - Le `GcodeLayerPainter` (Canvas 2D) dessine :
+     - la couche précédente en filigrane léger,
+     - les segments de la couche courante **déjà imprimés** (`segment.byteOffset <= filepos`) dans la couleur primaire Material You,
+     - les segments **restants** de la couche en gris atténué,
+     - la position actuelle de la buse (point lumineux).
+   - L'utilisateur peut aussi faire glisser un slider pour inspecter n'importe quelle couche (avec bouton « Retour au direct »).
+
+### 4.3 Caméra Live (MJPEG + Snapshot)
+* Récupération automatique de l'URL webcam depuis `GET /api/settings` (`webcam.streamUrl` / `webcam.snapshotUrl`, avec résolution des URLs relatives par rapport à l'hôte OctoPrint — indispensable avec Tailscale).
+* **Lecteur MJPEG natif** via stream HTTP multipart (`Dio` `ResponseType.stream`) avec support complet **Basic Auth**, **headers custom** et **certificat auto-signé**.
+* **Transformations configurables** : rotation (0°, 90°, 180°, 270°), miroir horizontal/vertical, ratio d'aspect, mode plein écran immersif avec pinch-to-zoom (`InteractiveViewer`).
+* **Fallback Snapshot** automatique ou manuel (économie de data mobile) et **pause immédiate du flux** dès que l'appli passe en arrière-plan ou que le widget n'est plus visible.
+
+### 4.4 Notifications Android Style OctoApp (Sans Serveur Tiers)
+* **Service de suivi Android (`Foreground Service`)** : démarre automatiquement (si activé dans les paramètres) dès qu'une impression est en cours, et s'arrête automatiquement dès la fin ou l'annulation du print.
+* **Notification persistante de progression** :
+  - Utilise la barre de progression native Android (`showProgress: true`, `maxProgress: 100`, `progress`, `ongoing: true`, `onlyAlertOnce: true`, compatible avec les notifications améliorées Pixel / Android).
+  - Affiche : nom du fichier, pourcentage, **couche `X / Y`**, **temps restant (ETA)**, et **températures Buse / Plateau**.
+* **Alertes jalons configurables** (canal haute priorité avec son/vibration, anti-doublon par `jobId`) :
+  - **Fin de la 1re couche** (`currentLayer >= 2` alors que la couche 1 était en cours) — activée par défaut.
+  - **Fin de la 3e couche** (`currentLayer >= 4` alors que la couche 3 était en cours) — activée par défaut.
+  - **Fin d'impression** (transition `Printing → Operational` avec progression ≥ 99 % ou événement `PrintDone`) — avec capture snapshot caméra si disponible.
+  - **Pause / Erreur / Échec** (`PrintFailed`, `Error`, `Paused`).
+  - L'utilisateur peut ajouter/modifier ses propres jalons (ex. couche N ou pourcentage %).
 
 ---
 
-## 5. Persistance & Stratégie Zéro-Perte
+## 5. Persistance Zéro-Perte & Mises à Jour APK
 
-Conformément aux standards d'ingénierie du projet (`agent.md`) :
-- **Séparation secrets / données** :
-  - Clés API et mots de passe Basic Auth stockés exclusivement dans `FlutterSecureStorage` (clé indexée par `profileId`).
-  - Profils d'imprimantes (nom, URL, presets de température, macros G-code, préférences UI) stockés dans des fichiers JSON atomiques (`profiles.json`, `app_settings.json`).
-- **Écritures atomiques** : toute écriture passe par `<file>.tmp` (`flush: true`) puis `rename()`, avec conservation d'un miroir `.prev.json`.
-- **Schéma strictement additif** : `schemaVersion` dans chaque JSON, lecture tolérante aux champs manquants (`fromJson` avec valeurs par défaut sûres).
-- **Anti-Wipe Shield** : une liste vide en mémoire ne doit jamais écraser un `profiles.json` non vide sur disque sauf suppression explicite du dernier profil par l'utilisateur.
-- **Mises à jour APK sans désinstallation** : `applicationId` fixe (`com.tahlasandale.octofree`) et signature release constante.
+* **Secrets** : clés API et mots de passe Basic Auth chiffrés dans `FlutterSecureStorage` (Android Keystore). Jamais dans les fichiers JSON ni dans les logs.
+* **Données structurées** : `profiles.json`, `app_settings.json`, `dashboard_layouts.json`, `macros.json` écrits de façon **atomique** (`.tmp` + `flush` + `rename()`), avec backup `.prev.json`, `schemaVersion` additif et **Anti-Wipe Shield** (une liste vide ne peut jamais écraser un fichier non vide sans action explicite).
+* **Mises à jour APK sans désinstallation** : `applicationId` figé (`com.tahlasandale.octofree`) + **keystore release dédié** stocké en secrets GitHub Actions + incrément strict de `+build` à chaque release.
 
 ---
 
-## 6. Feuille de Route
+## 6. Stratégie TDD & Pipeline CI/CD
 
-### Phase 0 — Fondation (Actuelle)
-- [x] Création du dépôt local & distant (`Tahlasandale/octofree`)
-- [x] Documentation initiale (`README.md`, `docs/DESIGN.md`, `agent.md`, `LICENSE`)
-- [ ] Initialisation du squelette Flutter + CI GitHub Actions (`.github/workflows/release.yml`)
+### 6.1 TDD Strict en Local (Porte de Validation Obligatoire)
+Tous les tests tournent en local **avant chaque push** :
+1. **Tests unitaires purs (`test/core/`)** :
+   - Protocole REST (`Dio` mocké), flux `appkeys` complet, handshake & reconnexion WebSocket `/sockjs/websocket`.
+   - Parseur G-code (`gcode_parser_test.dart`) : détection couches Z/extrusion, commentaires slicer, mapping `filepos → currentLayer`, gros fichiers et cas limites.
+   - Moteur de jalons de notifications (`print_monitor_service_test.dart`) : déclenchement exact fin couche 1, fin couche 3, fin d'impression, zéro doublon, reprise après reconnexion.
+   - Stockage atomique (`atomic_json_store_test.dart`) : écritures concurrentes, récupération `.prev.json`, rétrocompatibilité schéma, Anti-Wipe Shield (via `Directory.systemTemp.createTempSync()`).
+2. **Tests Widgets (`test/ui/`)** :
+   - Respect strict de la règle `FakeAsync` (zéro `dart:io` ni réseau réel dans `testWidgets`).
+   - Swipe `PageView`, basculement auto *Préparation ↔ Impression*, personnalisation des widgets du Dashboard, confirmations obligatoires (`Cancel`, `M112`), rendu `GcodeLayerPainter`.
+3. **Tests Golden Screenshots (`test/screenshots/generate_screenshots_test.dart`)** :
+   - Génère automatiquement les captures propres (données de démo réalistes) dans `docs/screenshots/` pour le `README.md`.
 
-### Phase 1 — MVP Connecté (`v0.1.0`)
-- [ ] Couche `core/api` (REST Dio + WebSocket `/sockjs/websocket` + `appkeys`) testée en TDD
-- [ ] Stockage sécurisé & profils multi-imprimantes (`Connect` workspace)
-- [ ] Tableau de bord temps réel : état, températures live + graphique `fl_chart`, progression job, Pause/Resume/Cancel sécurisé
-- [ ] Flux webcam MJPEG
-
-### Phase 2 — Pilotage Complet (`v0.5.0`)
-- [ ] Workspace `Prepare` : Jog X/Y/Z, Home, extrusion/rétraction, presets de chauffe
-- [ ] Gestionnaire de fichiers (local + SD, upload, lancement, suppression)
-- [ ] Terminal G-code temps réel + macros personnalisées
-- [ ] Ajustements live (Feedrate, Flowrate, Fan, Babystep Z)
-- [ ] Découverte mDNS locale (`_octoprint._tcp`)
-
-### Phase 3 — Parité OctoApp & Écosystème (`v1.0.0`)
-- [ ] Support plugins OctoPrint (*DisplayLayerProgress*, *Cancel Object*, *PSU Control*, *PrintTimeGenius*, *Spoolman*)
-- [ ] Miniatures slicer + Visualiseur G-code intégré
-- [ ] Timelapses + Notifications locales
-- [ ] Tests Golden UI + Publication APK signée sur GitHub Releases
+### 6.2 CI/CD GitHub Actions (Rapide, Calquée sur `flashcards`)
+Les tests étant validés en local avant push, la CI reste rapide et dédiée à la compilation, la release et les captures :
+1. **`.github/workflows/release.yml`** (déclenché sur push `main` / tag `v*` / `workflow_dispatch`) :
+   - Setup Java 17 + Flutter 3.47.7 (avec cache) → `flutter pub get`.
+   - Décodage du keystore release depuis les GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+   - `flutter build apk --release` (Android uniquement, pas de build Web).
+   - Packaging `OctoFree.apk`, `OctoFree-<tag>.apk`, et checksums `.sha256`.
+   - Publication automatique sur **GitHub Releases** (`softprops/action-gh-release@v2`).
+2. **`.github/workflows/screenshots.yml`** (déclenché sur push `main` modifiant `lib/**`, `test/screenshots/**`, `pubspec.yaml`) :
+   - `flutter test --update-goldens test/screenshots/generate_screenshots_test.dart`.
+   - Commit & push automatique dans `docs/screenshots/` avec `[skip ci]` si une capture a changé.

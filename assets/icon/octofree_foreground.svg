@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="octoBody" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#FF7A8F"/>
+      <stop offset="55%" stop-color="#F24C6B"/>
+      <stop offset="100%" stop-color="#D12D4E"/>
+    </linearGradient>
+    <linearGradient id="tentacleBack" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#D93858"/>
+      <stop offset="100%" stop-color="#B82242"/>
+    </linearGradient>
+    <radialGradient id="headHighlight" cx="35%" cy="25%" r="45%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Scaled inside Android Adaptive Icon 66% safe zone -->
+  <g transform="translate(143, 143) scale(0.72)">
+    <path d="M 395 570 C 330 620, 260 605, 226 555 C 204 522, 228 485, 260 502 C 284 515, 282 548, 326 552 C 354 555, 378 536, 405 516 Z" fill="url(#tentacleBack)"/>
+    <path d="M 629 570 C 694 620, 764 605, 798 555 C 820 522, 796 485, 764 502 C 740 515, 742 548, 698 552 C 670 555, 646 536, 619 516 Z" fill="url(#tentacleBack)"/>
+
+    <path d="M 412 585 C 360 660, 290 718, 250 688 C 222 666, 236 624, 272 628 C 296 631, 304 652, 344 612 C 368 588, 386 560, 415 540 Z" fill="url(#octoBody)"/>
+    <path d="M 612 585 C 664 660, 734 718, 774 688 C 802 666, 788 624, 752 628 C 728 631, 720 652, 680 612 C 656 588, 638 560, 609 540 Z" fill="url(#octoBody)"/>
+
+    <path d="M 465 595 C 446 680, 408 756, 362 752 C 328 749, 324 708, 354 694 C 378 683, 392 698, 412 642 C 424 608, 434 576, 456 558 Z" fill="url(#octoBody)"/>
+    <path d="M 559 595 C 578 680, 616 756, 662 752 C 696 749, 700 708, 670 694 C 646 683, 632 698, 612 642 C 600 608, 590 576, 568 558 Z" fill="url(#octoBody)"/>
+
+    <path d="M 500 595 C 492 678, 476 748, 452 764 C 428 780, 408 750, 428 726 C 442 710, 454 680, 468 595 Z" fill="url(#octoBody)"/>
+    <path d="M 524 595 C 532 678, 548 748, 572 764 C 596 780, 616 750, 596 726 C 582 710, 570 680, 556 595 Z" fill="url(#octoBody)"/>
+
+    <g fill="#FFB6C4" opacity="0.9">
+      <circle cx="272" cy="662" r="10"/>
+      <circle cx="305" cy="645" r="8"/>
+      <circle cx="752" cy="662" r="10"/>
+      <circle cx="719" cy="645" r="8"/>
+      <circle cx="368" cy="726" r="9"/>
+      <circle cx="656" cy="726" r="9"/>
+      <circle cx="446" cy="744" r="7"/>
+      <circle cx="578" cy="744" r="7"/>
+    </g>
+
+    <path d="M 512 224 C 378 224, 294 316, 294 438 C 294 542, 372 608, 512 608 C 652 608, 730 542, 730 438 C 730 316, 646 224, 512 224 Z" fill="url(#octoBody)"/>
+    <ellipse cx="448" cy="322" rx="112" ry="74" transform="rotate(-18 448 322)" fill="url(#headHighlight)"/>
+
+    <ellipse cx="384" cy="482" rx="30" ry="18" fill="#FF9EB0" opacity="0.55"/>
+    <ellipse cx="640" cy="482" rx="30" ry="18" fill="#FF9EB0" opacity="0.55"/>
+
+    <g>
+      <circle cx="430" cy="434" r="42" fill="#1A1118"/>
+      <circle cx="416" cy="418" r="15" fill="#FFFFFF"/>
+      <circle cx="442" cy="448" r="7" fill="#FFFFFF" opacity="0.85"/>
+      <circle cx="594" cy="434" r="42" fill="#1A1118"/>
+      <circle cx="580" cy="418" r="15" fill="#FFFFFF"/>
+      <circle cx="606" cy="448" r="7" fill="#FFFFFF" opacity="0.85"/>
+    </g>
+
+    <path d="M 476 492 Q 512 528 548 492" fill="none" stroke="#1A1118" stroke-width="14" stroke-linecap="round"/>
+  </g>
+</svg>

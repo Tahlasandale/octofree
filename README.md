@@ -1,6 +1,10 @@
 # OctoFree 🐙 — Client OctoPrint Android Open Source
 
 <p align="center">
+  <img src="docs/logo.png" width="180" alt="OctoFree Logo" />
+</p>
+
+<p align="center">
   <strong>Client mobile Flutter 100 % libre, gratuit et en français pour piloter et surveiller vos imprimantes 3D sous OctoPrint — design Google Pixel (Material 3 / Material You), widgets configurables, aperçu G-code couche par couche et caméra live, sans aucun plugin requis sur OctoPrint.</strong>
 </p>
 

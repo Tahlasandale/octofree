@@ -19,8 +19,12 @@ class DashboardScreen extends ConsumerWidget {
         return TemperaturesDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.liveTuning:
         return LiveTuningDashboardCard(compact: cfg.compact);
-      case DashboardWidgetType.quickControls:
-        return QuickControlsDashboardCard(compact: cfg.compact);
+      case DashboardWidgetType.jogControl:
+        return JogControlDashboardCard(compact: cfg.compact);
+      case DashboardWidgetType.extruderControl:
+        return ExtruderControlDashboardCard(compact: cfg.compact);
+      case DashboardWidgetType.preheatPresets:
+        return PreheatPresetsDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.macros:
         return MacrosDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.printerConnection:
@@ -197,6 +201,7 @@ class _DashboardLayoutEditorSheetState
           Flexible(
             child: ReorderableListView.builder(
               shrinkWrap: true,
+              buildDefaultDragHandles: false,
               itemCount: list.length,
               onReorderItem: (oldIndex, newIndex) {
                 final item = list.removeAt(oldIndex);
@@ -205,34 +210,44 @@ class _DashboardLayoutEditorSheetState
               },
               itemBuilder: (ctx, i) {
                 final cfg = list[i];
-                return ListTile(
+                return ReorderableDelayedDragStartListener(
                   key: ValueKey(cfg.type.id),
-                  leading: const Icon(Icons.drag_handle_rounded),
-                  title: Text(cfg.type.labelFr),
-                  subtitle: Text(cfg.compact ? 'Format compact' : 'Format complet'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Basculer compact / complet',
-                        onPressed: () {
-                          list[i] = cfg.copyWith(compact: !cfg.compact);
-                          saveList(list);
-                        },
-                        icon: Icon(
-                          cfg.compact
-                              ? Icons.unfold_more_rounded
-                              : Icons.unfold_less_rounded,
+                  index: i,
+                  child: ListTile(
+                    leading: ReorderableDragStartListener(
+                      index: i,
+                      child: const Icon(Icons.drag_handle_rounded),
+                    ),
+                    title: Text(cfg.type.labelFr),
+                    subtitle: Text(
+                      cfg.compact
+                          ? 'Compact • Appui long pour déplacer'
+                          : 'Complet • Appui long pour déplacer',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Basculer compact / complet',
+                          onPressed: () {
+                            list[i] = cfg.copyWith(compact: !cfg.compact);
+                            saveList(list);
+                          },
+                          icon: Icon(
+                            cfg.compact
+                                ? Icons.unfold_more_rounded
+                                : Icons.unfold_less_rounded,
+                          ),
                         ),
-                      ),
-                      Switch(
-                        value: cfg.visible,
-                        onChanged: (v) {
-                          list[i] = cfg.copyWith(visible: v);
-                          saveList(list);
-                        },
-                      ),
-                    ],
+                        Switch(
+                          value: cfg.visible,
+                          onChanged: (v) {
+                            list[i] = cfg.copyWith(visible: v);
+                            saveList(list);
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },

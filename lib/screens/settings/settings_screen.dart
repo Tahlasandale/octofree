@@ -4,6 +4,7 @@ import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
 import 'package:octofree/screens/connect/connect_sheet.dart';
 import 'package:octofree/widgets/common/confirm_dialog.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -78,6 +79,29 @@ class SettingsScreen extends ConsumerWidget {
                     builder: (_) => const PrinterFormSheet(),
                   ),
                 ),
+                if (profilesState.activeProfile != null)
+                  ListTile(
+                    leading: Icon(
+                      Icons.open_in_browser_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    title: const Text('Ouvrir la Web UI'),
+                    subtitle: Text(
+                      profilesState.activeProfile!.normalizedBaseUrl,
+                    ),
+                    trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                    onTap: () async {
+                      final uri = Uri.tryParse(
+                        profilesState.activeProfile!.normalizedBaseUrl,
+                      );
+                      if (uri != null) {
+                        await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                      }
+                    },
+                  ),
               ],
             ),
           ),

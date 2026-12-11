@@ -107,7 +107,7 @@ void main() {
     expect(find.text('Connecter une imprimante'), findsOneWidget);
   });
 
-  testWidgets('Navigation par swipe entre Tableau de bord et Contrôle',
+  testWidgets('Navigation par swipe entre Accueil, Fichiers et Terminal (3 onglets)',
       (tester) async {
     await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
@@ -116,11 +116,14 @@ void main() {
 
     await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
+    expect(find.text('Rechercher un fichier G-code…'), findsOneWidget);
 
-    expect(find.text('Déplacements X / Y / Z'), findsOneWidget);
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('Masquer M105 / wait'), findsOneWidget);
   });
 
-  testWidgets('Demande une confirmation avant Annuler l\'impression et M112',
+  testWidgets('Demande une confirmation avant Annuler l\'impression et M112 dans Accueil',
       (tester) async {
     await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
@@ -132,16 +135,25 @@ void main() {
     await tester.tap(find.text('Annuler').last);
     await tester.pumpAndSettle();
 
-    // Aller dans l'onglet Contrôle et tester M112
-    await tester.tap(find.text('Contrôle'));
+    // Basculer en mode Préparation où le module Déplacements X/Y/Z & M112 est actif
+    await tester.tap(find.text('Préparation'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('M112'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.tap(find.text('M112'));
     await tester.pumpAndSettle();
     expect(find.text('Arrêt d\'urgence (M112) ?'), findsOneWidget);
   });
 
-  testWidgets('Affiche la bannière hors ligne si déconnecté', (tester) async {
+  testWidgets('Affiche la bannière hors ligne si déconnecté avec bouton Configurer',
+      (tester) async {
     await tester.pumpWidget(
       _buildTestApp(
         sessionState: const OctoSessionState(
@@ -155,9 +167,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Hors ligne'), findsWidgets);
+    expect(find.text('Configurer'), findsOneWidget);
   });
 
-  testWidgets('Ouvre les Paramètres et affiche les jalons couche 1 et couche 3',
+  testWidgets('Ouvre les Paramètres avec bouton Ouvrir la Web UI et jalons couches 1/3',
       (tester) async {
     await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
@@ -165,6 +178,7 @@ void main() {
     await tester.tap(find.byTooltip('Paramètres'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Ouvrir la Web UI'), findsOneWidget);
     expect(find.text('Apparence (Material 3 / Pixel)'), findsOneWidget);
 
     await tester.scrollUntilVisible(

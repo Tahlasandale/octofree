@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
 import 'package:octofree/screens/connect/connect_sheet.dart';
-import 'package:octofree/screens/control/control_screen.dart';
 import 'package:octofree/screens/dashboard/dashboard_screen.dart';
 import 'package:octofree/screens/files/files_screen.dart';
 import 'package:octofree/screens/settings/settings_screen.dart';
@@ -251,7 +250,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     onPageChanged: (idx) => setState(() => _currentIndex = idx),
                     children: const [
                       DashboardScreen(),
-                      ControlScreen(),
                       FilesScreen(),
                       TerminalScreen(),
                     ],
@@ -264,14 +262,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         onDestinationSelected: _goToPage,
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: 'Tableau de bord',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: 'Contrôle',
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Accueil',
           ),
           NavigationDestination(
             icon: Icon(Icons.folder_outlined),

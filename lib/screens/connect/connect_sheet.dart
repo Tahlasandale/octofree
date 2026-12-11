@@ -6,6 +6,7 @@ import 'package:octofree/core/api/appkeys_service.dart';
 import 'package:octofree/core/api/mdns_discovery_service.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class PrinterFormSheet extends ConsumerStatefulWidget {
   const PrinterFormSheet({super.key, this.existing});
@@ -34,6 +35,7 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
   bool _isPairingAppKey = false;
   bool _cancelPairing = false;
   String? _statusMessage;
+  bool _statusIsError = false;
 
   MdnsDiscoveryService? _mdns;
   StreamSubscription<List<DiscoveredOctoPrint>>? _mdnsSub;
@@ -77,6 +79,27 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
     super.dispose();
   }
 
+  String _normalizedUrl() {
+    var trimmed = _urlController.text.trim();
+    if (trimmed.isEmpty) return '';
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      trimmed = 'http://$trimmed';
+    }
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  Future<void> _openWebUi() async {
+    final url = _normalizedUrl();
+    if (url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   void _toggleMdnsScan() {
     if (_isScanning) {
       _mdnsSub?.cancel();
@@ -101,15 +124,19 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
     );
   }
 
-  Future<void> _pairWithAppKeys() async {
-    final url = _urlController.text.trim();
+  /// Appairage fluide façon OctoApp :
+  /// 1. Envoie la demande Application Keys à OctoPrint
+  /// 2. Ouvre automatiquement la Web UI pour que l'utilisateur clique sur « Autoriser »
+  /// 3. Récupère la clé automatiquement, sauvegarde le profil et ferme la feuille.
+  Future<void> _pairAutomaticallyAndConnect() async {
+    final url = _normalizedUrl();
     if (url.isEmpty) return;
 
     setState(() {
       _isPairingAppKey = true;
       _cancelPairing = false;
-      _statusMessage =
-          'En attente d\'autorisation dans l\'interface web OctoPrint…';
+      _statusIsError = false;
+      _statusMessage = 'Connexion à OctoPrint…';
     });
 
     try {
@@ -119,9 +146,11 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
         allowSelfSignedCert: _allowSelfSigned,
       );
       if (!supported) {
+        if (!mounted) return;
         setState(() {
+          _statusIsError = true;
           _statusMessage =
-              'Plugin Application Keys indisponible. Saisissez votre clé API manuellement.';
+              'Application Keys non activé sur cet OctoPrint. Saisissez votre clé API ci-dessous.';
           _isPairingAppKey = false;
         });
         return;
@@ -132,6 +161,16 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
         appName: 'OctoFree',
         allowSelfSignedCert: _allowSelfSigned,
       );
+
+      if (!mounted) return;
+      setState(() {
+        _statusMessage =
+            'Validez « OctoFree » dans OctoPrint (ouverture du navigateur…) puis revenez ici.';
+      });
+
+      // Ouvre automatiquement l'interface web OctoPrint pour valider en 1 tap
+      unawaited(_openWebUi());
+
       final key = await service.pollForDecision(
         decisionUri,
         allowSelfSignedCert: _allowSelfSigned,
@@ -141,19 +180,23 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
       if (!mounted) return;
       _apiKeyController.text = key;
       setState(() {
-        _statusMessage = 'Clé API récupérée automatiquement !';
+        _statusIsError = false;
+        _statusMessage = 'Autorisé ! Connexion en cours…';
         _isPairingAppKey = false;
       });
+
+      await _saveProfile(overrideApiKey: key);
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _statusMessage = 'Échec de l\'appairage : $e';
+        _statusIsError = true;
+        _statusMessage = 'Appairage interrompu : $e';
         _isPairingAppKey = false;
       });
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _saveProfile({String? overrideApiKey}) async {
     final name = _nameController.text.trim();
     final url = _urlController.text.trim();
     if (name.isEmpty || url.isEmpty) return;
@@ -180,11 +223,11 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
       ),
     );
 
+    final keyToSave = overrideApiKey ?? _apiKeyController.text.trim();
+
     await ref.read(profilesProvider.notifier).addOrUpdateProfile(
           profile,
-          apiKey: _apiKeyController.text.trim().isEmpty
-              ? null
-              : _apiKeyController.text.trim(),
+          apiKey: keyToSave.isEmpty ? null : keyToSave,
           basicAuthPassword: _basicPassController.text.isEmpty
               ? null
               : _basicPassController.text,
@@ -196,6 +239,8 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final scheme = Theme.of(context).colorScheme;
+
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
       child: SingleChildScrollView(
@@ -205,13 +250,14 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
           children: [
             Row(
               children: [
-                Text(
-                  widget.existing == null
-                      ? 'Ajouter une imprimante'
-                      : 'Modifier l\'imprimante',
-                  style: Theme.of(context).textTheme.titleLarge,
+                Expanded(
+                  child: Text(
+                    widget.existing == null
+                        ? 'Connecter une imprimante'
+                        : 'Modifier l\'imprimante',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-                const Spacer(),
                 TextButton.icon(
                   onPressed: _toggleMdnsScan,
                   icon: Icon(_isScanning ? Icons.stop_rounded : Icons.radar_rounded),
@@ -255,47 +301,81 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
                 prefixIcon: Icon(Icons.link_rounded),
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _apiKeyController,
-                    decoration: InputDecoration(
-                      labelText: widget.existing == null
-                          ? 'Clé API OctoPrint'
-                          : 'Clé API (laisser vide pour conserver)',
-                      prefixIcon: const Icon(Icons.key_rounded),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonal(
-                  onPressed: _isPairingAppKey ? null : _pairWithAppKeys,
-                  child: _isPairingAppKey
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Appairer'),
-                ),
-              ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: _isPairingAppKey ? null : _pairAutomaticallyAndConnect,
+              icon: _isPairingAppKey
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.bolt_rounded),
+              label: Text(
+                _isPairingAppKey
+                    ? 'En attente de validation dans OctoPrint…'
+                    : 'Connecter automatiquement (sans clé API)',
+              ),
             ),
             if (_statusMessage != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _statusMessage!,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+              const SizedBox(height: 10),
+              Card(
+                color: _statusIsError
+                    ? scheme.errorContainer
+                    : scheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _statusMessage!,
+                        style: TextStyle(
+                          color: _statusIsError
+                              ? scheme.onErrorContainer
+                              : scheme.onSecondaryContainer,
+                        ),
+                      ),
+                      if (_isPairingAppKey) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: _openWebUi,
+                              icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                              label: const Text('Rouvrir OctoPrint'),
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              onPressed: () {
+                                _cancelPairing = true;
+                                setState(() => _isPairingAppKey = false);
+                              },
+                              child: const Text('Annuler'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Options avancées (Plateau, Caméra, Auth)'),
+              title: const Text('Clé API manuelle, Caméra, Plateau & Auth'),
               children: [
+                TextField(
+                  controller: _apiKeyController,
+                  decoration: InputDecoration(
+                    labelText: widget.existing == null
+                        ? 'Clé API OctoPrint (optionnel si appairé)'
+                        : 'Clé API (laisser vide pour conserver)',
+                    prefixIcon: const Icon(Icons.key_rounded),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -378,11 +458,11 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.check_rounded),
-              label: const Text('Enregistrer et connecter'),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _isPairingAppKey ? null : () => _saveProfile(),
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Enregistrer manuellement'),
             ),
           ],
         ),

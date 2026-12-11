@@ -3,10 +3,12 @@ enum DashboardWidgetType {
   gcodePreview('gcode_preview', 'Aperçu G-code (Couches)'),
   jobStatus('job_status', 'Statut & Progression'),
   temperatures('temperatures', 'Températures & Graphique'),
+  jogControl('jog_control', 'Déplacements X/Y/Z & M112'),
+  extruderControl('extruder_control', 'Extrudeur & Filament'),
+  preheatPresets('preheat_presets', 'Presets de Préchauffage'),
   liveTuning('live_tuning', 'Réglages Live (Feed/Flow/Fan/Z)'),
-  quickControls('quick_controls', 'Contrôles Rapides & Jog'),
   macros('macros', 'Macros G-code'),
-  printerConnection('printer_connection', 'Connexion Imprimante');
+  printerConnection('printer_connection', 'Connexion Série Imprimante');
 
   const DashboardWidgetType(this.id, this.labelFr);
 
@@ -14,6 +16,8 @@ enum DashboardWidgetType {
   final String labelFr;
 
   static DashboardWidgetType? fromId(String id) {
+    // Rétrocompatibilité v1.0.x : quick_controls -> jogControl
+    if (id == 'quick_controls') return DashboardWidgetType.jogControl;
     for (final value in values) {
       if (value.id == id) return value;
     }
@@ -87,24 +91,75 @@ class DashboardLayout {
     return const DashboardLayout(
       autoSwitchWorkspace: true,
       prepareWidgets: [
-        DashboardWidgetConfig(type: DashboardWidgetType.printerConnection, visible: true, compact: true),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.printerConnection,
+          visible: true,
+          compact: true,
+        ),
         DashboardWidgetConfig(type: DashboardWidgetType.webcam, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.temperatures, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.quickControls, visible: true),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.temperatures,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.jogControl,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.extruderControl,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.preheatPresets,
+          visible: true,
+        ),
         DashboardWidgetConfig(type: DashboardWidgetType.macros, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.jobStatus, visible: true, compact: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.gcodePreview, visible: false),
-        DashboardWidgetConfig(type: DashboardWidgetType.liveTuning, visible: false),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.jobStatus,
+          visible: true,
+          compact: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.gcodePreview,
+          visible: false,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.liveTuning,
+          visible: false,
+        ),
       ],
       printWidgets: [
         DashboardWidgetConfig(type: DashboardWidgetType.jobStatus, visible: true),
         DashboardWidgetConfig(type: DashboardWidgetType.webcam, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.gcodePreview, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.temperatures, visible: true),
-        DashboardWidgetConfig(type: DashboardWidgetType.liveTuning, visible: true),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.gcodePreview,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.temperatures,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.liveTuning,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.jogControl,
+          visible: false,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.extruderControl,
+          visible: false,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.preheatPresets,
+          visible: false,
+        ),
         DashboardWidgetConfig(type: DashboardWidgetType.macros, visible: false),
-        DashboardWidgetConfig(type: DashboardWidgetType.quickControls, visible: false),
-        DashboardWidgetConfig(type: DashboardWidgetType.printerConnection, visible: false),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.printerConnection,
+          visible: false,
+        ),
       ],
     );
   }

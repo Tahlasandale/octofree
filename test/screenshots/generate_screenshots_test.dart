@@ -241,7 +241,9 @@ void main() {
 
   testWidgets('Golden: control', (tester) async {
     setPixelView(tester);
-    await tester.pumpWidget(_wrapDemo(initialTab: 1));
+    await tester.pumpWidget(_wrapDemo(initialTab: 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Préparation'));
     await tester.pumpAndSettle();
 
     await expectLater(
@@ -252,7 +254,7 @@ void main() {
 
   testWidgets('Golden: files', (tester) async {
     setPixelView(tester);
-    await tester.pumpWidget(_wrapDemo(initialTab: 2));
+    await tester.pumpWidget(_wrapDemo(initialTab: 1));
     await tester.pumpAndSettle();
 
     await expectLater(

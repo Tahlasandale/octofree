@@ -1,13 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:octofree/app.dart';
 import 'package:octofree/core/gcode/gcode_parser.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/core/notifications/print_monitor_service.dart';
 import 'package:octofree/core/storage/atomic_json_store.dart';
 import 'package:octofree/core/storage/secret_store.dart';
 import 'package:octofree/providers/app_providers.dart';
+import 'package:octofree/screens/home_shell.dart';
 import 'package:octofree/screens/settings/settings_screen.dart';
 import 'package:octofree/theme/app_theme.dart';
 
@@ -36,6 +39,25 @@ G1 X140 Y140 E60.0
 G1 X80 Y140 E66.0
 G1 X80 Y80 E72.0
 ''';
+
+Future<void> _loadFontFamily(String family, List<String> paths) async {
+  final loader = FontLoader(family);
+  var loadedAny = false;
+  for (final path in paths) {
+    final file = File(path);
+    if (!file.existsSync()) continue;
+    final bytes = file.readAsBytesSync();
+    loader.addFont(
+      Future.value(
+        ByteData.view(bytes.buffer, bytes.offsetInBytes, bytes.lengthInBytes),
+      ),
+    );
+    loadedAny = true;
+  }
+  if (loadedAny) {
+    await loader.load();
+  }
+}
 
 OctoSessionState _buildDemoSession() {
   final baseTime = DateTime.utc(2026, 12, 11, 21, 0);
@@ -133,11 +155,20 @@ OctoSessionState _buildDemoSession() {
 }
 
 Widget _wrapDemo({int initialTab = 0, Widget? overrideHome}) {
-  final settings = const AppSettings(
+  const settings = AppSettings(
     themeMode: ThemeMode.dark,
     useDynamicColor: false,
     accentSeed: AccentSeedPreset.octoprintGreen,
   );
+  final baseDark = AppTheme.build(
+    brightness: Brightness.dark,
+    fallbackSeed: AccentSeedPreset.octoprintGreen.color,
+  );
+  final goldenTheme = baseDark.copyWith(
+    textTheme: baseDark.textTheme.apply(fontFamily: 'Roboto'),
+    primaryTextTheme: baseDark.primaryTextTheme.apply(fontFamily: 'Roboto'),
+  );
+
   return ProviderScope(
     overrides: [
       persistenceProvider
@@ -169,27 +200,36 @@ Widget _wrapDemo({int initialTab = 0, Widget? overrideHome}) {
         ),
       ),
     ],
-    child: overrideHome != null
-        ? MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.build(
-              brightness: Brightness.dark,
-              fallbackSeed: AccentSeedPreset.octoprintGreen.color,
-            ),
-            home: overrideHome,
-          )
-        : OctoFreeApp(initialTab: initialTab),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: goldenTheme,
+      home: overrideHome ?? HomeShell(initialIndex: initialTab),
+    ),
   );
 }
 
 void main() {
-  const screenSize = Size(412, 915);
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await _loadFontFamily('Roboto', [
+      'test/assets/fonts/Roboto-Regular.ttf',
+      'test/assets/fonts/Roboto-Medium.ttf',
+      'test/assets/fonts/Roboto-Bold.ttf',
+    ]);
+    await _loadFontFamily('MaterialIcons', [
+      'test/assets/fonts/MaterialIcons-Regular.otf',
+    ]);
+  });
+
+  void setPixelView(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
 
   testWidgets('Golden: dashboard_print', (tester) async {
-    tester.view.physicalSize = screenSize;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
+    setPixelView(tester);
     await tester.pumpWidget(_wrapDemo(initialTab: 0));
     await tester.pumpAndSettle();
 
@@ -200,10 +240,7 @@ void main() {
   });
 
   testWidgets('Golden: control', (tester) async {
-    tester.view.physicalSize = screenSize;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
+    setPixelView(tester);
     await tester.pumpWidget(_wrapDemo(initialTab: 1));
     await tester.pumpAndSettle();
 
@@ -214,10 +251,7 @@ void main() {
   });
 
   testWidgets('Golden: files', (tester) async {
-    tester.view.physicalSize = screenSize;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
+    setPixelView(tester);
     await tester.pumpWidget(_wrapDemo(initialTab: 2));
     await tester.pumpAndSettle();
 
@@ -228,10 +262,7 @@ void main() {
   });
 
   testWidgets('Golden: settings', (tester) async {
-    tester.view.physicalSize = screenSize;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
+    setPixelView(tester);
     await tester.pumpWidget(_wrapDemo(overrideHome: const SettingsScreen()));
     await tester.pumpAndSettle();
 

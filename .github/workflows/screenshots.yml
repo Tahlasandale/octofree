@@ -6,6 +6,7 @@ on:
     paths:
       - 'lib/**'
       - 'test/screenshots/**'
+      - 'test/assets/**'
       - 'pubspec.yaml'
   workflow_dispatch:
 

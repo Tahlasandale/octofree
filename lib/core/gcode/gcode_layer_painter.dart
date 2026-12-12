@@ -44,6 +44,7 @@ class GcodeLayerPainter extends CustomPainter {
   final double? boundsMaxY;
 
   static const double _padding = 8.0;
+  static const double _boundsMarginMm = 6.0;
 
   ({
     Rect bedRect,
@@ -52,8 +53,13 @@ class GcodeLayerPainter extends CustomPainter {
     double originMinY,
     double viewWidthMm,
     double viewDepthMm,
-    bool isAutoCentered,
-  }) _computeLayout(Size size) {
+    double bedMinX,
+    double bedMinY,
+  })
+  _computeLayout(Size size) {
+    final bedMinX = bedOriginCenter ? -bedWidthMm / 2.0 : 0.0;
+    final bedMinY = bedOriginCenter ? -bedDepthMm / 2.0 : 0.0;
+
     final availW = math.max(0.0, size.width - _padding * 2);
     final availH = math.max(0.0, size.height - _padding * 2);
     if (availW <= 0 || availH <= 0 || bedWidthMm <= 0 || bedDepthMm <= 0) {
@@ -64,15 +70,15 @@ class GcodeLayerPainter extends CustomPainter {
         originMinY: 0.0,
         viewWidthMm: bedWidthMm,
         viewDepthMm: bedDepthMm,
-        isAutoCentered: false,
+        bedMinX: bedMinX,
+        bedMinY: bedMinY,
       );
     }
 
-    var originMinX = bedOriginCenter ? -bedWidthMm / 2.0 : 0.0;
-    var originMinY = bedOriginCenter ? -bedDepthMm / 2.0 : 0.0;
-    var viewW = bedWidthMm;
-    var viewD = bedDepthMm;
-    var isAutoCentered = bedOriginCenter;
+    var viewMinX = bedMinX;
+    var viewMinY = bedMinY;
+    var viewMaxX = bedMinX + bedWidthMm;
+    var viewMaxY = bedMinY + bedDepthMm;
 
     if (boundsMinX != null &&
         boundsMaxX != null &&
@@ -85,25 +91,27 @@ class GcodeLayerPainter extends CustomPainter {
       final minY = boundsMinY!;
       final maxY = boundsMaxY!;
 
-      final overflowsBed = minX < originMinX ||
-          maxX > originMinX + viewW ||
-          minY < originMinY ||
-          maxY > originMinY + viewD;
+      final overflowsBed =
+          minX < viewMinX ||
+          maxX > viewMaxX ||
+          minY < viewMinY ||
+          maxY > viewMaxY;
 
       if (overflowsBed) {
-        // Si la pièce dépasse du plateau configuré (ex. origine centrée, plateau 235/256/300
-        // ou ligne de purge), on recentre automatiquement autour de la pièce avec marge.
-        final contentW = math.max(10.0, maxX - minX);
-        final contentD = math.max(10.0, maxY - minY);
-        viewW = math.max(bedWidthMm, contentW * 1.12);
-        viewD = math.max(bedDepthMm, contentD * 1.12);
-        final centerX = (minX + maxX) / 2.0;
-        final centerY = (minY + maxY) / 2.0;
-        originMinX = centerX - viewW / 2.0;
-        originMinY = centerY - viewD / 2.0;
-        isAutoCentered = true;
+        // Si la pièce dépasse du plateau configuré (ex. plateau configuré plus
+        // petit que le plateau réel ou ligne de purge), on étend la vue pour
+        // contenir à la fois le plateau et la pièce, plutôt que de recentrer
+        // sur la pièce : le plateau, sa grille et les coordonnées restent
+        // ancrés sur le repère absolu de l'imprimante.
+        viewMinX = math.min(viewMinX, minX - _boundsMarginMm);
+        viewMaxX = math.max(viewMaxX, maxX + _boundsMarginMm);
+        viewMinY = math.min(viewMinY, minY - _boundsMarginMm);
+        viewMaxY = math.max(viewMaxY, maxY + _boundsMarginMm);
       }
     }
+
+    final viewW = viewMaxX - viewMinX;
+    final viewD = viewMaxY - viewMinY;
 
     final scale = math.min(availW / viewW, availH / viewD);
     final bedPixelW = viewW * scale;
@@ -114,11 +122,12 @@ class GcodeLayerPainter extends CustomPainter {
     return (
       bedRect: Rect.fromLTWH(left, top, bedPixelW, bedPixelH),
       scale: scale,
-      originMinX: originMinX,
-      originMinY: originMinY,
+      originMinX: viewMinX,
+      originMinY: viewMinY,
       viewWidthMm: viewW,
       viewDepthMm: viewD,
-      isAutoCentered: isAutoCentered,
+      bedMinX: bedMinX,
+      bedMinY: bedMinY,
     );
   }
 
@@ -168,9 +177,11 @@ class GcodeLayerPainter extends CustomPainter {
       canvas,
       bedRect,
       scale,
-      viewWidthMm: layout.viewWidthMm,
+      originMinX: layout.originMinX,
+      originMinY: layout.originMinY,
       viewDepthMm: layout.viewDepthMm,
-      centered: layout.isAutoCentered,
+      bedMinX: layout.bedMinX,
+      bedMinY: layout.bedMinY,
     );
 
     canvas.save();
@@ -309,11 +320,13 @@ class GcodeLayerPainter extends CustomPainter {
     Canvas canvas,
     Rect bedRect,
     double scale, {
-    required double viewWidthMm,
+    required double originMinX,
+    required double originMinY,
     required double viewDepthMm,
-    required bool centered,
+    required double bedMinX,
+    required double bedMinY,
   }) {
-    final maxDim = math.max(viewWidthMm, viewDepthMm);
+    final maxDim = math.max(bedWidthMm, bedDepthMm);
     final stepMm = maxDim <= 150 ? 10.0 : 20.0;
 
     final minorPaint = Paint()
@@ -328,70 +341,62 @@ class GcodeLayerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
-    if (centered) {
-      final halfW = viewWidthMm / 2.0;
-      final halfH = viewDepthMm / 2.0;
+    // Rectangle pixel du plateau configuré dans la vue (qui peut être étendue
+    // au-delà du plateau pour contenir la pièce) : grille et bordure restent
+    // ancrés sur les coordonnées absolues de l'imprimante.
+    final bedMaxX = bedMinX + bedWidthMm;
+    final bedMaxY = bedMinY + bedDepthMm;
+    final bedLeft = bedRect.left + (bedMinX - originMinX) * scale;
+    final bedTop = bedRect.top + (viewDepthMm - (bedMaxY - originMinY)) * scale;
+    final bedPixelRect = Rect.fromLTWH(
+      bedLeft,
+      bedTop,
+      bedWidthMm * scale,
+      bedDepthMm * scale,
+    );
 
-      for (var x = stepMm; x < halfW; x += stepMm) {
-        final pxPos = bedRect.left + (halfW + x) * scale;
-        final pxNeg = bedRect.left + (halfW - x) * scale;
-        canvas.drawLine(
-          Offset(pxPos, bedRect.top),
-          Offset(pxPos, bedRect.bottom),
-          minorPaint,
-        );
-        canvas.drawLine(
-          Offset(pxNeg, bedRect.top),
-          Offset(pxNeg, bedRect.bottom),
-          minorPaint,
-        );
-      }
-      for (var y = stepMm; y < halfH; y += stepMm) {
-        final pyPos = bedRect.top + (halfH - y) * scale;
-        final pyNeg = bedRect.top + (halfH + y) * scale;
-        canvas.drawLine(
-          Offset(bedRect.left, pyPos),
-          Offset(bedRect.right, pyPos),
-          minorPaint,
-        );
-        canvas.drawLine(
-          Offset(bedRect.left, pyNeg),
-          Offset(bedRect.right, pyNeg),
-          minorPaint,
-        );
-      }
-
-      // Emphasized center crosshair axes (X=0, Y=0)
+    var firstX = (bedMinX / stepMm).ceil() * stepMm;
+    if (firstX <= bedMinX) firstX += stepMm;
+    for (var x = firstX; x < bedMaxX; x += stepMm) {
+      final px = bedLeft + (x - bedMinX) * scale;
       canvas.drawLine(
-        Offset(bedRect.center.dx, bedRect.top),
-        Offset(bedRect.center.dx, bedRect.bottom),
-        borderPaint,
+        Offset(px, bedPixelRect.top),
+        Offset(px, bedPixelRect.bottom),
+        minorPaint,
       );
-      canvas.drawLine(
-        Offset(bedRect.left, bedRect.center.dy),
-        Offset(bedRect.right, bedRect.center.dy),
-        borderPaint,
-      );
-    } else {
-      for (var x = stepMm; x < viewWidthMm; x += stepMm) {
-        final px = bedRect.left + x * scale;
-        canvas.drawLine(
-          Offset(px, bedRect.top),
-          Offset(px, bedRect.bottom),
-          minorPaint,
-        );
-      }
-      for (var y = stepMm; y < viewDepthMm; y += stepMm) {
-        final py = bedRect.top + (viewDepthMm - y) * scale;
-        canvas.drawLine(
-          Offset(bedRect.left, py),
-          Offset(bedRect.right, py),
-          minorPaint,
-        );
-      }
     }
 
-    canvas.drawRect(bedRect, borderPaint);
+    var firstY = (bedMinY / stepMm).ceil() * stepMm;
+    if (firstY <= bedMinY) firstY += stepMm;
+    for (var y = firstY; y < bedMaxY; y += stepMm) {
+      final py = bedTop + (bedMaxY - y) * scale;
+      canvas.drawLine(
+        Offset(bedPixelRect.left, py),
+        Offset(bedPixelRect.right, py),
+        minorPaint,
+      );
+    }
+
+    // Axes X=0 / Y=0 renforcés lorsqu'ils traversent l'intérieur du plateau
+    // (origine centrée), à leur vraie position en coordonnées absolues.
+    if (0 > bedMinX && 0 < bedMaxX) {
+      final px0 = bedLeft + (0 - bedMinX) * scale;
+      canvas.drawLine(
+        Offset(px0, bedPixelRect.top),
+        Offset(px0, bedPixelRect.bottom),
+        borderPaint,
+      );
+    }
+    if (0 > bedMinY && 0 < bedMaxY) {
+      final py0 = bedTop + (bedMaxY - 0) * scale;
+      canvas.drawLine(
+        Offset(bedPixelRect.left, py0),
+        Offset(bedPixelRect.right, py0),
+        borderPaint,
+      );
+    }
+
+    canvas.drawRect(bedPixelRect, borderPaint);
   }
 
   void _drawNozzle(Canvas canvas, Offset center) {

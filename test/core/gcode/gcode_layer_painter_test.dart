@@ -234,5 +234,79 @@ void main() {
       expect(pMax.dx, lessThanOrEqualTo(292.0));
       expect(pMax.dy, greaterThanOrEqualTo(8.0));
     });
+
+    test(
+        'keeps the configured bed readable when a small part exceeds '
+        'the configured bed', () {
+      const painter = GcodeLayerPainter(
+        bedWidthMm: 220,
+        bedDepthMm: 220,
+        bedOriginCenter: false,
+        boundsMinX: 230,
+        boundsMaxX: 260,
+        boundsMinY: 20,
+        boundsMaxY: 50,
+      );
+
+      const canvasSize = Size(300, 300);
+      final bedOrigin = painter.mmToCanvas(0, 0, canvasSize);
+      final bedFarCorner = painter.mmToCanvas(220, 220, canvasSize);
+      final partMin = painter.mmToCanvas(230, 20, canvasSize);
+      final partMax = painter.mmToCanvas(260, 50, canvasSize);
+
+      // Le plateau configuré doit rester entièrement visible et référencé :
+      // l'origine du plateau ne doit jamais sortir du cadre.
+      expect(bedOrigin.dx, greaterThanOrEqualTo(8.0));
+      expect(bedOrigin.dy, lessThanOrEqualTo(292.0));
+      expect(bedFarCorner.dx, lessThanOrEqualTo(292.0));
+      expect(bedFarCorner.dy, greaterThanOrEqualTo(8.0));
+      expect(partMin.dx, greaterThanOrEqualTo(8.0));
+      expect(partMax.dx, lessThanOrEqualTo(292.0));
+    });
+
+    test('anchors the bed at the padding edge when bounds fit inside the bed',
+        () {
+      const painter = GcodeLayerPainter(
+        bedWidthMm: 200,
+        bedDepthMm: 200,
+        bedOriginCenter: false,
+        boundsMinX: 10,
+        boundsMaxX: 190,
+        boundsMinY: 10,
+        boundsMaxY: 190,
+      );
+
+      const canvasSize = Size(216, 216);
+      final bedOrigin = painter.mmToCanvas(0, 0, canvasSize);
+      final bedFarCorner = painter.mmToCanvas(200, 200, canvasSize);
+
+      expect(bedOrigin.dx, closeTo(8.0, 1e-6));
+      expect(bedOrigin.dy, closeTo(208.0, 1e-6));
+      expect(bedFarCorner.dx, closeTo(208.0, 1e-6));
+      expect(bedFarCorner.dy, closeTo(8.0, 1e-6));
+    });
+
+    test('keeps (0, 0) centered for a centered-origin bed with overflow', () {
+      const painter = GcodeLayerPainter(
+        bedWidthMm: 220,
+        bedDepthMm: 220,
+        bedOriginCenter: true,
+        boundsMinX: -150,
+        boundsMaxX: 150,
+        boundsMinY: -150,
+        boundsMaxY: 150,
+      );
+
+      const canvasSize = Size(300, 300);
+      final center = painter.mmToCanvas(0, 0, canvasSize);
+      final bedCorner = painter.mmToCanvas(-110, -110, canvasSize);
+      final partCorner = painter.mmToCanvas(150, 150, canvasSize);
+
+      expect(center.dx, closeTo(150.0, 1e-6));
+      expect(center.dy, closeTo(150.0, 1e-6));
+      expect(bedCorner.dx, greaterThanOrEqualTo(8.0));
+      expect(partCorner.dx, lessThanOrEqualTo(292.0));
+      expect(partCorner.dy, greaterThanOrEqualTo(8.0));
+    });
   });
 }

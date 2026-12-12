@@ -166,14 +166,19 @@ class NotificationService implements NotificationSink {
       await initialize();
     }
 
-    final StyleInformation? style =
+    final ByteArrayAndroidBitmap? bitmap =
         (snapshotBytes != null && snapshotBytes.isNotEmpty)
-            ? BigPictureStyleInformation(
-                ByteArrayAndroidBitmap(snapshotBytes),
-                contentTitle: title,
-                summaryText: body,
-              )
+            ? ByteArrayAndroidBitmap(snapshotBytes)
             : null;
+
+    final StyleInformation? style = bitmap != null
+        ? BigPictureStyleInformation(
+            bitmap,
+            contentTitle: title,
+            summaryText: body,
+            hideExpandedLargeIcon: true,
+          )
+        : null;
 
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -184,6 +189,7 @@ class NotificationService implements NotificationSink {
         priority: Priority.high,
         playSound: true,
         enableVibration: true,
+        largeIcon: bitmap,
         styleInformation: style,
       ),
     );

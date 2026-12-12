@@ -351,6 +351,10 @@ class _FileGcodePreviewSheetState
                                   bedGridColor: scheme.outlineVariant
                                       .withValues(alpha: 0.4),
                                   nozzleColor: scheme.error,
+                                  boundsMinX: idx.minX,
+                                  boundsMaxX: idx.maxX,
+                                  boundsMinY: idx.minY,
+                                  boundsMaxY: idx.maxY,
                                 ),
                               ),
               ),

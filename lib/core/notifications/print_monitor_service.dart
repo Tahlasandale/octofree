@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../models/models.dart';
 
 enum PrintAlertKind {
+  heatingReached,
   layerMilestone,
   printDone,
   printPaused,
@@ -90,6 +91,10 @@ class PrintMonitorService {
   bool _notifiedDone = false;
   bool _notifiedPaused = false;
   bool _notifiedError = false;
+  double _lastNotifiedToolTarget = 0;
+  double _lastNotifiedBedTarget = 0;
+  bool _sawBelowTarget = false;
+  bool _heatingAlertSent = false;
 
   void reset() {
     _resetJobState(null);
@@ -97,6 +102,10 @@ class PrintMonitorService {
     _wasJobActive = false;
     _wasPrinting = false;
     _progressVisible = false;
+    _lastNotifiedToolTarget = 0;
+    _lastNotifiedBedTarget = 0;
+    _sawBelowTarget = false;
+    _heatingAlertSent = false;
   }
 
   void _resetJobState(String? newJobKey) {
@@ -190,7 +199,10 @@ class PrintMonitorService {
       }
     }
 
-    // 3. Alertes Pause et Erreur.
+    // 3. Alerte objectifs de chauffe atteints (buse et/ou plateau).
+    await _checkHeatingReached(state, settings);
+
+    // 4. Alertes Pause et Erreur.
     if (settings.enabled && settings.notifyPauseOrError) {
       if (isPaused && !_notifiedPaused) {
         _notifiedPaused = true;
@@ -319,6 +331,67 @@ class PrintMonitorService {
 
       default:
         break;
+    }
+  }
+
+  Future<void> _checkHeatingReached(
+    PrinterStateSnapshot state,
+    NotificationSettings settings,
+  ) async {
+    final temps = state.currentTemps;
+    if (temps == null) return;
+
+    final toolTarget = temps.tool0.target;
+    final bedTarget = temps.bed.target;
+
+    // Aucune consigne active : on réinitialise l'état de chauffe.
+    if (toolTarget <= 0 && bedTarget <= 0) {
+      _lastNotifiedToolTarget = 0;
+      _lastNotifiedBedTarget = 0;
+      _sawBelowTarget = false;
+      _heatingAlertSent = false;
+      return;
+    }
+
+    // Si une consigne a changé, on autorise une nouvelle notification.
+    if ((toolTarget - _lastNotifiedToolTarget).abs() >= 1.0 ||
+        (bedTarget - _lastNotifiedBedTarget).abs() >= 1.0) {
+      _lastNotifiedToolTarget = toolTarget;
+      _lastNotifiedBedTarget = bedTarget;
+      _sawBelowTarget = false;
+      _heatingAlertSent = false;
+    }
+
+    const tolerance = 1.5;
+    final toolReady = toolTarget <= 0 || temps.tool0.actual >= toolTarget - tolerance;
+    final bedReady = bedTarget <= 0 || temps.bed.actual >= bedTarget - tolerance;
+
+    if (!toolReady || !bedReady) {
+      _sawBelowTarget = true;
+      return;
+    }
+
+    if (!settings.enabled ||
+        !settings.notifyHeatingReached ||
+        !_sawBelowTarget ||
+        _heatingAlertSent) {
+      return;
+    }
+
+    if (toolReady && bedReady) {
+      _heatingAlertSent = true;
+      final parts = <String>[];
+      if (toolTarget > 0) {
+        parts.add('Buse ${temps.tool0.actual.round()}°/${toolTarget.round()}°C');
+      }
+      if (bedTarget > 0) {
+        parts.add('Plateau ${temps.bed.actual.round()}°/${bedTarget.round()}°C');
+      }
+      await _emitAlert(
+        kind: PrintAlertKind.heatingReached,
+        title: 'Objectifs de chauffe atteints',
+        body: parts.join(' • '),
+      );
     }
   }
 

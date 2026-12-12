@@ -173,6 +173,10 @@ class GcodePreviewDashboardCard extends ConsumerWidget {
                               bedGridColor:
                                   scheme.outlineVariant.withValues(alpha: 0.4),
                               nozzleColor: scheme.error,
+                              boundsMinX: index.minX,
+                              boundsMaxX: index.maxX,
+                              boundsMinY: index.minY,
+                              boundsMaxY: index.maxY,
                             ),
                             child: const SizedBox.expand(),
                           ),

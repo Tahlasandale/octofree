@@ -33,6 +33,7 @@ class NotificationSettings {
     this.customLayerMilestones = const [],
     this.notifyPrintDone = true,
     this.notifyPauseOrError = true,
+    this.notifyHeatingReached = true,
   });
 
   final bool enabled;
@@ -42,6 +43,7 @@ class NotificationSettings {
   final List<int> customLayerMilestones;
   final bool notifyPrintDone;
   final bool notifyPauseOrError;
+  final bool notifyHeatingReached;
 
   Set<int> get activeLayerMilestones {
     final set = <int>{...customLayerMilestones.where((l) => l > 0)};
@@ -58,6 +60,7 @@ class NotificationSettings {
     List<int>? customLayerMilestones,
     bool? notifyPrintDone,
     bool? notifyPauseOrError,
+    bool? notifyHeatingReached,
   }) {
     return NotificationSettings(
       enabled: enabled ?? this.enabled,
@@ -69,6 +72,7 @@ class NotificationSettings {
           customLayerMilestones ?? this.customLayerMilestones,
       notifyPrintDone: notifyPrintDone ?? this.notifyPrintDone,
       notifyPauseOrError: notifyPauseOrError ?? this.notifyPauseOrError,
+      notifyHeatingReached: notifyHeatingReached ?? this.notifyHeatingReached,
     );
   }
 
@@ -80,6 +84,7 @@ class NotificationSettings {
         'customLayerMilestones': customLayerMilestones,
         'notifyPrintDone': notifyPrintDone,
         'notifyPauseOrError': notifyPauseOrError,
+        'notifyHeatingReached': notifyHeatingReached,
       };
 
   factory NotificationSettings.fromJson(Map<String, dynamic>? json) {
@@ -98,6 +103,7 @@ class NotificationSettings {
           const [],
       notifyPrintDone: (json['notifyPrintDone'] as bool?) ?? true,
       notifyPauseOrError: (json['notifyPauseOrError'] as bool?) ?? true,
+      notifyHeatingReached: (json['notifyHeatingReached'] as bool?) ?? true,
     );
   }
 }

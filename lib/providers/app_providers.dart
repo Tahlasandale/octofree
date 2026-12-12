@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:octofree/core/api/mjpeg_stream_client.dart';
 import 'package:octofree/core/api/octoprint_rest_client.dart';
 import 'package:octofree/core/api/octoprint_socket_client.dart';
 import 'package:octofree/core/gcode/gcode_layer_index.dart';
@@ -521,12 +522,34 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
 
   Future<Uint8List?> _fetchCurrentSnapshotForNotification() async {
     final rest = _restClient;
-    final url = state.printer.webcamSnapshotUrl;
-    if (rest == null || url == null || url.isEmpty) return null;
+    final snapUrl = state.printer.webcamSnapshotUrl;
+    if (rest != null && snapUrl != null && snapUrl.isNotEmpty) {
+      try {
+        final bytes = await rest.fetchSnapshotBytes(snapUrl);
+        if (bytes.isNotEmpty) return bytes;
+      } catch (_) {}
+    }
+
+    final streamUrl = state.printer.webcamStreamUrl;
+    if (streamUrl == null || streamUrl.isEmpty) return null;
+
+    final allowSelfSigned =
+        ref.read(profilesProvider).activeProfile?.allowSelfSignedCert ?? false;
+    final mjpeg = MjpegStreamClient();
     try {
-      return await rest.fetchSnapshotBytes(url);
+      final frame = await mjpeg
+          .connect(
+            streamUrl,
+            headers: state.authHeaders,
+            allowSelfSignedCert: allowSelfSigned,
+          )
+          .first
+          .timeout(const Duration(seconds: 2));
+      return frame.isNotEmpty ? frame : null;
     } catch (_) {
       return null;
+    } finally {
+      mjpeg.dispose();
     }
   }
 

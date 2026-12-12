@@ -213,5 +213,26 @@ void main() {
 
       expect(find.byType(CustomPaint), findsWidgets);
     });
+
+    test('auto-centers and fits coordinates exceeding configured bed bounds without clipping', () {
+      const painter = GcodeLayerPainter(
+        bedWidthMm: 220,
+        bedDepthMm: 220,
+        bedOriginCenter: false,
+        boundsMinX: -80,
+        boundsMaxX: 250,
+        boundsMinY: -40,
+        boundsMaxY: 245,
+      );
+
+      const canvasSize = Size(300, 300);
+      final pMin = painter.mmToCanvas(-80, -40, canvasSize);
+      final pMax = painter.mmToCanvas(250, 245, canvasSize);
+
+      expect(pMin.dx, greaterThanOrEqualTo(8.0));
+      expect(pMin.dy, lessThanOrEqualTo(292.0));
+      expect(pMax.dx, lessThanOrEqualTo(292.0));
+      expect(pMax.dy, greaterThanOrEqualTo(8.0));
+    });
   });
 }

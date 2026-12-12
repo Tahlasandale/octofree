@@ -414,5 +414,62 @@ void main() {
       expect(sink2.alertCalls, hasLength(1));
       expect(sink2.alertCalls.first.snapshotBytes, isNull);
     });
+
+    test('triggers heatingReached once when nozzle and bed reach targets and re-arms on target change', () async {
+      PrinterStateSnapshot stateWithTemps(
+        double toolActual,
+        double toolTarget,
+        double bedActual,
+        double bedTarget,
+      ) {
+        return PrinterStateSnapshot(
+          connectionPhase: ConnectionPhase.connected,
+          stateText: 'Operational',
+          flags: const PrinterFlags(operational: true),
+          currentTemps: TemperatureSample(
+            timestamp: DateTime.utc(2026, 12, 12, 12),
+            tool0: TemperatureReading(actual: toolActual, target: toolTarget),
+            bed: TemperatureReading(actual: bedActual, target: bedTarget),
+          ),
+        );
+      }
+
+      // Plateau chaud, mais buse encore en chauffe -> pas encore notifié.
+      await monitor.onStateUpdate(
+        stateWithTemps(160, 205, 60, 60),
+        settings: defaultSettings,
+      );
+      expect(sink.alertCalls, isEmpty);
+
+      // Buse et plateau atteignent la consigne -> notification unique.
+      await monitor.onStateUpdate(
+        stateWithTemps(204.2, 205, 59.5, 60),
+        settings: defaultSettings,
+      );
+      expect(sink.alertCalls, hasLength(1));
+      expect(sink.alertCalls.first.kind, PrintAlertKind.heatingReached);
+      expect(sink.alertCalls.first.title, 'Objectifs de chauffe atteints');
+
+      // Oscillations suivantes autour de la consigne -> pas de doublon.
+      await monitor.onStateUpdate(
+        stateWithTemps(205.5, 205, 60.2, 60),
+        settings: defaultSettings,
+      );
+      expect(sink.alertCalls, hasLength(1));
+
+      // Nouvelle consigne (ex. PETG 235°C) -> réarmement automatique.
+      await monitor.onStateUpdate(
+        stateWithTemps(206, 235, 60, 60),
+        settings: defaultSettings,
+      );
+      expect(sink.alertCalls, hasLength(1));
+
+      await monitor.onStateUpdate(
+        stateWithTemps(234.0, 235, 60, 60),
+        settings: defaultSettings,
+      );
+      expect(sink.alertCalls, hasLength(2));
+      expect(sink.alertCalls[1].kind, PrintAlertKind.heatingReached);
+    });
   });
 }

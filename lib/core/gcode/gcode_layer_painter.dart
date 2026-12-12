@@ -20,6 +20,10 @@ class GcodeLayerPainter extends CustomPainter {
     this.bedGridColor = const Color(0x2E80868B),
     this.nozzleColor = const Color(0xFFEA4335),
     this.showTravelMoves = false,
+    this.boundsMinX,
+    this.boundsMaxX,
+    this.boundsMinY,
+    this.boundsMaxY,
   });
 
   final GcodeLayer? currentLayer;
@@ -34,25 +38,87 @@ class GcodeLayerPainter extends CustomPainter {
   final Color bedGridColor;
   final Color nozzleColor;
   final bool showTravelMoves;
+  final double? boundsMinX;
+  final double? boundsMaxX;
+  final double? boundsMinY;
+  final double? boundsMaxY;
 
   static const double _padding = 8.0;
 
-  ({Rect bedRect, double scale}) _computeLayout(Size size) {
+  ({
+    Rect bedRect,
+    double scale,
+    double originMinX,
+    double originMinY,
+    double viewWidthMm,
+    double viewDepthMm,
+    bool isAutoCentered,
+  }) _computeLayout(Size size) {
     final availW = math.max(0.0, size.width - _padding * 2);
     final availH = math.max(0.0, size.height - _padding * 2);
     if (availW <= 0 || availH <= 0 || bedWidthMm <= 0 || bedDepthMm <= 0) {
-      return (bedRect: Rect.zero, scale: 0.0);
+      return (
+        bedRect: Rect.zero,
+        scale: 0.0,
+        originMinX: 0.0,
+        originMinY: 0.0,
+        viewWidthMm: bedWidthMm,
+        viewDepthMm: bedDepthMm,
+        isAutoCentered: false,
+      );
     }
 
-    final scale = math.min(availW / bedWidthMm, availH / bedDepthMm);
-    final bedPixelW = bedWidthMm * scale;
-    final bedPixelH = bedDepthMm * scale;
+    var originMinX = bedOriginCenter ? -bedWidthMm / 2.0 : 0.0;
+    var originMinY = bedOriginCenter ? -bedDepthMm / 2.0 : 0.0;
+    var viewW = bedWidthMm;
+    var viewD = bedDepthMm;
+    var isAutoCentered = bedOriginCenter;
+
+    if (boundsMinX != null &&
+        boundsMaxX != null &&
+        boundsMinY != null &&
+        boundsMaxY != null &&
+        boundsMaxX! >= boundsMinX! &&
+        boundsMaxY! >= boundsMinY!) {
+      final minX = boundsMinX!;
+      final maxX = boundsMaxX!;
+      final minY = boundsMinY!;
+      final maxY = boundsMaxY!;
+
+      final overflowsBed = minX < originMinX ||
+          maxX > originMinX + viewW ||
+          minY < originMinY ||
+          maxY > originMinY + viewD;
+
+      if (overflowsBed) {
+        // Si la pièce dépasse du plateau configuré (ex. origine centrée, plateau 235/256/300
+        // ou ligne de purge), on recentre automatiquement autour de la pièce avec marge.
+        final contentW = math.max(10.0, maxX - minX);
+        final contentD = math.max(10.0, maxY - minY);
+        viewW = math.max(bedWidthMm, contentW * 1.12);
+        viewD = math.max(bedDepthMm, contentD * 1.12);
+        final centerX = (minX + maxX) / 2.0;
+        final centerY = (minY + maxY) / 2.0;
+        originMinX = centerX - viewW / 2.0;
+        originMinY = centerY - viewD / 2.0;
+        isAutoCentered = true;
+      }
+    }
+
+    final scale = math.min(availW / viewW, availH / viewD);
+    final bedPixelW = viewW * scale;
+    final bedPixelH = viewD * scale;
     final left = (size.width - bedPixelW) / 2.0;
     final top = (size.height - bedPixelH) / 2.0;
 
     return (
       bedRect: Rect.fromLTWH(left, top, bedPixelW, bedPixelH),
       scale: scale,
+      originMinX: originMinX,
+      originMinY: originMinY,
+      viewWidthMm: viewW,
+      viewDepthMm: viewD,
+      isAutoCentered: isAutoCentered,
     );
   }
 
@@ -63,7 +129,15 @@ class GcodeLayerPainter extends CustomPainter {
     if (layout.scale <= 0) {
       return Offset.zero;
     }
-    return _mmToCanvasFast(xMm, yMm, layout.bedRect, layout.scale);
+    return _mmToCanvasFast(
+      xMm,
+      yMm,
+      layout.bedRect,
+      layout.scale,
+      layout.originMinX,
+      layout.originMinY,
+      layout.viewDepthMm,
+    );
   }
 
   Offset _mmToCanvasFast(
@@ -71,16 +145,12 @@ class GcodeLayerPainter extends CustomPainter {
     double yMm,
     Rect bedRect,
     double scale,
+    double originMinX,
+    double originMinY,
+    double viewDepthMm,
   ) {
-    final double px;
-    final double py;
-    if (bedOriginCenter) {
-      px = bedRect.left + (xMm + bedWidthMm / 2.0) * scale;
-      py = bedRect.top + (bedDepthMm / 2.0 - yMm) * scale;
-    } else {
-      px = bedRect.left + xMm * scale;
-      py = bedRect.top + (bedDepthMm - yMm) * scale;
-    }
+    final px = bedRect.left + (xMm - originMinX) * scale;
+    final py = bedRect.top + (viewDepthMm - (yMm - originMinY)) * scale;
     return Offset(px, py);
   }
 
@@ -94,7 +164,14 @@ class GcodeLayerPainter extends CustomPainter {
     final bedRect = layout.bedRect;
     final scale = layout.scale;
 
-    _drawBedGrid(canvas, bedRect, scale);
+    _drawBedGrid(
+      canvas,
+      bedRect,
+      scale,
+      viewWidthMm: layout.viewWidthMm,
+      viewDepthMm: layout.viewDepthMm,
+      centered: layout.isAutoCentered,
+    );
 
     canvas.save();
     canvas.clipRect(bedRect);
@@ -106,8 +183,24 @@ class GcodeLayerPainter extends CustomPainter {
       final prevPath = Path();
       for (final seg in previousLayer!.segments) {
         if (!seg.isExtrusion) continue;
-        final p1 = _mmToCanvasFast(seg.x1, seg.y1, bedRect, scale);
-        final p2 = _mmToCanvasFast(seg.x2, seg.y2, bedRect, scale);
+        final p1 = _mmToCanvasFast(
+          seg.x1,
+          seg.y1,
+          bedRect,
+          scale,
+          layout.originMinX,
+          layout.originMinY,
+          layout.viewDepthMm,
+        );
+        final p2 = _mmToCanvasFast(
+          seg.x2,
+          seg.y2,
+          bedRect,
+          scale,
+          layout.originMinX,
+          layout.originMinY,
+          layout.viewDepthMm,
+        );
         prevPath
           ..moveTo(p1.dx, p1.dy)
           ..lineTo(p2.dx, p2.dy);
@@ -132,8 +225,24 @@ class GcodeLayerPainter extends CustomPainter {
       Offset? nozzlePos;
 
       for (final seg in layer.segments) {
-        final p1 = _mmToCanvasFast(seg.x1, seg.y1, bedRect, scale);
-        final p2 = _mmToCanvasFast(seg.x2, seg.y2, bedRect, scale);
+        final p1 = _mmToCanvasFast(
+          seg.x1,
+          seg.y1,
+          bedRect,
+          scale,
+          layout.originMinX,
+          layout.originMinY,
+          layout.viewDepthMm,
+        );
+        final p2 = _mmToCanvasFast(
+          seg.x2,
+          seg.y2,
+          bedRect,
+          scale,
+          layout.originMinX,
+          layout.originMinY,
+          layout.viewDepthMm,
+        );
 
         if (!seg.isExtrusion) {
           if (travelPath != null) {
@@ -196,8 +305,15 @@ class GcodeLayerPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawBedGrid(Canvas canvas, Rect bedRect, double scale) {
-    final maxDim = math.max(bedWidthMm, bedDepthMm);
+  void _drawBedGrid(
+    Canvas canvas,
+    Rect bedRect,
+    double scale, {
+    required double viewWidthMm,
+    required double viewDepthMm,
+    required bool centered,
+  }) {
+    final maxDim = math.max(viewWidthMm, viewDepthMm);
     final stepMm = maxDim <= 150 ? 10.0 : 20.0;
 
     final minorPaint = Paint()
@@ -212,9 +328,9 @@ class GcodeLayerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
-    if (bedOriginCenter) {
-      final halfW = bedWidthMm / 2.0;
-      final halfH = bedDepthMm / 2.0;
+    if (centered) {
+      final halfW = viewWidthMm / 2.0;
+      final halfH = viewDepthMm / 2.0;
 
       for (var x = stepMm; x < halfW; x += stepMm) {
         final pxPos = bedRect.left + (halfW + x) * scale;
@@ -257,7 +373,7 @@ class GcodeLayerPainter extends CustomPainter {
         borderPaint,
       );
     } else {
-      for (var x = stepMm; x < bedWidthMm; x += stepMm) {
+      for (var x = stepMm; x < viewWidthMm; x += stepMm) {
         final px = bedRect.left + x * scale;
         canvas.drawLine(
           Offset(px, bedRect.top),
@@ -265,8 +381,8 @@ class GcodeLayerPainter extends CustomPainter {
           minorPaint,
         );
       }
-      for (var y = stepMm; y < bedDepthMm; y += stepMm) {
-        final py = bedRect.top + (bedDepthMm - y) * scale;
+      for (var y = stepMm; y < viewDepthMm; y += stepMm) {
+        final py = bedRect.top + (viewDepthMm - y) * scale;
         canvas.drawLine(
           Offset(bedRect.left, py),
           Offset(bedRect.right, py),
@@ -303,6 +419,10 @@ class GcodeLayerPainter extends CustomPainter {
         previousLayerColor != oldDelegate.previousLayerColor ||
         bedGridColor != oldDelegate.bedGridColor ||
         nozzleColor != oldDelegate.nozzleColor ||
-        showTravelMoves != oldDelegate.showTravelMoves;
+        showTravelMoves != oldDelegate.showTravelMoves ||
+        boundsMinX != oldDelegate.boundsMinX ||
+        boundsMaxX != oldDelegate.boundsMaxX ||
+        boundsMinY != oldDelegate.boundsMinY ||
+        boundsMaxY != oldDelegate.boundsMaxY;
   }
 }

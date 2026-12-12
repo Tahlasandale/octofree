@@ -221,6 +221,18 @@ class SettingsScreen extends ConsumerWidget {
                       : null,
                 ),
                 SwitchListTile(
+                  title: const Text('Alerte objectifs de chauffe atteints'),
+                  subtitle: const Text(
+                    'Notifie dès que la buse et le plateau atteignent leur consigne',
+                  ),
+                  value: notifs.notifyHeatingReached,
+                  onChanged: notifs.enabled
+                      ? (v) => settingsNotifier.setNotifications(
+                            notifs.copyWith(notifyHeatingReached: v),
+                          )
+                      : null,
+                ),
+                SwitchListTile(
                   title: const Text('Alerte fin de la 1re couche'),
                   value: notifs.notifyLayer1,
                   onChanged: notifs.enabled

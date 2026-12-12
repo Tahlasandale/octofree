@@ -131,6 +131,7 @@ void main() {
     // En mode Impression active : pas de switch manuel, bascule auto en Impression
     expect(find.byType(SegmentedButton<bool>), findsNothing);
     expect(find.text('Impression en cours'), findsOneWidget);
+    expect(find.text('Fin estimée'), findsOneWidget);
 
     await tester.tap(find.text('Annuler'));
     await tester.pumpAndSettle();

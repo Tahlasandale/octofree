@@ -49,6 +49,20 @@ String formatDurationFr(int? seconds) {
   return '${m.toString().padLeft(2, '0')}m ${s.toString().padLeft(2, '0')}s';
 }
 
+String formatEstimatedEndTimeFr(int? secondsLeft, {DateTime? now}) {
+  if (secondsLeft == null || secondsLeft <= 0) return '--:--';
+  final base = now ?? DateTime.now();
+  final end = base.add(Duration(seconds: secondsLeft));
+  final hh = end.hour.toString().padLeft(2, '0');
+  final mm = end.minute.toString().padLeft(2, '0');
+  final baseDay = DateTime(base.year, base.month, base.day);
+  final endDay = DateTime(end.year, end.month, end.day);
+  final dayDiff = endDay.difference(baseDay).inDays;
+  if (dayDiff == 1) return 'dem. $hh:$mm';
+  if (dayDiff > 1) return '+${dayDiff}j $hh:$mm';
+  return '$hh:$mm';
+}
+
 String formatBytesFr(int? bytes) {
   if (bytes == null || bytes < 0) return '--';
   if (bytes < 1024) return '$bytes o';

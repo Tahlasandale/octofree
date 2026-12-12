@@ -279,6 +279,10 @@ class JobStatusDashboardCard extends ConsumerWidget {
                 label: 'Restant',
                 value: formatDurationFr(job.printTimeLeftSeconds),
               ),
+              _MetricPill(
+                label: 'Fin estimée',
+                value: formatEstimatedEndTimeFr(job.printTimeLeftSeconds),
+              ),
             ],
           ),
           if (!compact) ...[

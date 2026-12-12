@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octofree/core/models/models.dart';
+import 'package:octofree/core/notifications/notification_service.dart';
 import 'package:octofree/core/notifications/print_monitor_service.dart';
+import 'package:octofree/widgets/common/confirm_dialog.dart';
 
 class _ProgressCall {
   const _ProgressCall({
@@ -470,6 +472,36 @@ void main() {
       );
       expect(sink.alertCalls, hasLength(2));
       expect(sink.alertCalls[1].kind, PrintAlertKind.heatingReached);
+    });
+
+    test('triggers printDone even if operational state resets completion to 0 after reaching 99%', () async {
+      await monitor.onStateUpdate(
+        _printingState(completion: 99.5),
+        settings: defaultSettings,
+      );
+      await monitor.onStateUpdate(
+        _operationalState(completion: 0.0),
+        settings: defaultSettings,
+      );
+
+      expect(sink.alertCalls, hasLength(1));
+      expect(sink.alertCalls.first.kind, PrintAlertKind.printDone);
+    });
+
+    test('formatEstimatedEndTimeFr and NotificationService.formatEstimatedEndTime format same-day and next-day times', () {
+      final now = DateTime(2026, 12, 12, 12, 20);
+      expect(
+        formatEstimatedEndTimeFr(3 * 3600 + 52 * 60, now: now),
+        '16:12',
+      );
+      expect(
+        NotificationService.formatEstimatedEndTime(3 * 3600 + 52 * 60, now: now),
+        '16:12',
+      );
+      expect(
+        formatEstimatedEndTimeFr(14 * 3600, now: now),
+        'dem. 02:20',
+      );
     });
   });
 }

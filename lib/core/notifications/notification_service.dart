@@ -118,7 +118,8 @@ class NotificationService implements NotificationSink {
       parts.add('Plateau ${bedActual.round()}°C$targetPart');
     }
     if (printTimeLeftSeconds != null && printTimeLeftSeconds > 0) {
-      parts.add('Reste ${_formatDurationShort(printTimeLeftSeconds)}');
+      final endStr = formatEstimatedEndTime(printTimeLeftSeconds);
+      parts.add('Reste ${_formatDurationShort(printTimeLeftSeconds)} (fin $endStr)');
     }
 
     final body = parts.isEmpty ? 'Impression en cours…' : parts.join(' • ');
@@ -201,6 +202,19 @@ class NotificationService implements NotificationSink {
       body: body,
       notificationDetails: details,
     );
+  }
+
+  static String formatEstimatedEndTime(int secondsLeft, {DateTime? now}) {
+    final base = now ?? DateTime.now();
+    final end = base.add(Duration(seconds: secondsLeft));
+    final hh = end.hour.toString().padLeft(2, '0');
+    final mm = end.minute.toString().padLeft(2, '0');
+    final baseDay = DateTime(base.year, base.month, base.day);
+    final endDay = DateTime(end.year, end.month, end.day);
+    final dayDiff = endDay.difference(baseDay).inDays;
+    if (dayDiff == 1) return 'dem. $hh:$mm';
+    if (dayDiff > 1) return '+${dayDiff}j $hh:$mm';
+    return '$hh:$mm';
   }
 
   static String _formatDurationShort(int totalSeconds) {

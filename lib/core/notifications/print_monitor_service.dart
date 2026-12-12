@@ -224,7 +224,9 @@ class PrintMonitorService {
     }
 
     // 4. Fin d'impression par transition d'état (printing -> operational >= 98 %).
-    final effectiveCompletion = state.job.completion ?? _lastCompletion;
+    final rawCompletion = state.job.completion;
+    final effectiveCompletion =
+        (rawCompletion != null && rawCompletion > 0) ? rawCompletion : _lastCompletion;
     if (_wasPrinting &&
         !isJobActive &&
         state.flags.operational &&

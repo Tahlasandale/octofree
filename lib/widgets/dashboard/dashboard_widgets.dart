@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:octofree/core/gcode/gcode_layer_painter.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
+import 'package:octofree/screens/timelapse/timelapse_player_screen.dart';
 import 'package:octofree/theme/app_theme.dart';
 import 'package:octofree/widgets/common/confirm_dialog.dart';
 import 'package:octofree/widgets/webcam/mjpeg_viewer.dart';
@@ -1103,9 +1104,14 @@ class MacrosDashboardCard extends ConsumerWidget {
 }
 
 class TimelapsesDashboardCard extends ConsumerWidget {
-  const TimelapsesDashboardCard({super.key, this.compact = false});
+  const TimelapsesDashboardCard({
+    super.key,
+    this.compact = false,
+    this.controllerFactory,
+  });
 
   final bool compact;
+  final TimelapseVideoControllerFactory? controllerFactory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1160,6 +1166,20 @@ class TimelapsesDashboardCard extends ConsumerWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
+                onTap: f.url == null
+                    ? null
+                    : () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (ctx) => TimelapsePlayerScreen(
+                              title: f.name,
+                              url: f.url!,
+                              headers: session.authHeaders,
+                              controllerFactory: controllerFactory,
+                            ),
+                          ),
+                        );
+                      },
                 leading: const Icon(Icons.video_file_outlined),
                 title: Text(
                   f.name,

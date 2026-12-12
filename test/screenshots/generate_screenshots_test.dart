@@ -154,7 +154,11 @@ OctoSessionState _buildDemoSession() {
   );
 }
 
-Widget _wrapDemo({int initialTab = 0, Widget? overrideHome}) {
+Widget _wrapDemo({
+  int initialTab = 0,
+  Widget? overrideHome,
+  OctoSessionState? overrideSession,
+}) {
   const settings = AppSettings(
     themeMode: ThemeMode.dark,
     useDynamicColor: false,
@@ -195,7 +199,7 @@ Widget _wrapDemo({int initialTab = 0, Widget? overrideHome}) {
       ),
       octoSessionProvider.overrideWith(
         () => OctoSessionNotifier(
-          initialState: _buildDemoSession(),
+          initialState: overrideSession ?? _buildDemoSession(),
           autoConnect: false,
         ),
       ),
@@ -241,9 +245,16 @@ void main() {
 
   testWidgets('Golden: control', (tester) async {
     setPixelView(tester);
-    await tester.pumpWidget(_wrapDemo(initialTab: 0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Préparation'));
+    final baseDemo = _buildDemoSession();
+    final prepSession = baseDemo.copyWith(
+      printer: baseDemo.printer.copyWith(
+        stateText: 'Prête',
+        flags: const PrinterFlags(operational: true, printing: false),
+      ),
+    );
+    await tester.pumpWidget(
+      _wrapDemo(initialTab: 0, overrideSession: prepSession),
+    );
     await tester.pumpAndSettle();
 
     await expectLater(

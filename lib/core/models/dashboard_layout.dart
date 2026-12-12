@@ -8,6 +8,7 @@ enum DashboardWidgetType {
   preheatPresets('preheat_presets', 'Presets de Préchauffage'),
   liveTuning('live_tuning', 'Réglages Live (Feed/Flow/Fan/Z)'),
   macros('macros', 'Macros G-code'),
+  timelapses('timelapses', 'Timelapses'),
   printerConnection('printer_connection', 'Connexion Série Imprimante');
 
   const DashboardWidgetType(this.id, this.labelFr);
@@ -115,6 +116,11 @@ class DashboardLayout {
         ),
         DashboardWidgetConfig(type: DashboardWidgetType.macros, visible: true),
         DashboardWidgetConfig(
+          type: DashboardWidgetType.timelapses,
+          visible: true,
+          compact: true,
+        ),
+        DashboardWidgetConfig(
           type: DashboardWidgetType.jobStatus,
           visible: true,
           compact: true,
@@ -156,6 +162,10 @@ class DashboardLayout {
           visible: false,
         ),
         DashboardWidgetConfig(type: DashboardWidgetType.macros, visible: false),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.timelapses,
+          visible: false,
+        ),
         DashboardWidgetConfig(
           type: DashboardWidgetType.printerConnection,
           visible: false,

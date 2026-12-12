@@ -552,6 +552,65 @@ void main() {
       final snap = await client.fetchSnapshotBytes('/webcam/?action=snapshot');
       expect(snap, jpegBytes);
     });
+
+    test('fetchTimelapses, setTimelapseConfig, and deleteTimelapse', () async {
+      final adapter = _FakeHttpClientAdapter((options, _) async {
+        if (options.method == 'GET' && options.path == '/api/timelapse') {
+          return _jsonResponse({
+            'config': {'type': 'zchange', 'interval': 15},
+            'files': [
+              {
+                'name': 'benchy_20261212.mp4',
+                'size': '12.4MB',
+                'bytes': 13002342,
+                'date': '2026-12-12 10:30:00',
+                'url': '/downloads/timelapse/benchy_20261212.mp4',
+              },
+            ],
+          });
+        }
+        if (options.method == 'POST' && options.path == '/api/timelapse') {
+          return _jsonResponse({
+            'config': {'type': 'timed', 'interval': 15},
+            'files': [],
+          });
+        }
+        return ResponseBody.fromString('', 204);
+      });
+
+      final client = OctoPrintRestClient(
+        profile: baseProfile,
+        apiKey: 'KEY',
+        httpClientAdapter: adapter,
+      );
+
+      final data = await client.fetchTimelapses();
+      expect(data.type, 'zchange');
+      expect(data.intervalSeconds, 15);
+      expect(data.files, hasLength(1));
+      expect(
+        data.files.first.url,
+        'http://octopi.local:5000/downloads/timelapse/benchy_20261212.mp4',
+      );
+
+      final updated = await client.setTimelapseConfig(
+        type: 'timed',
+        intervalSeconds: 15,
+      );
+      expect(updated.type, 'timed');
+      expect(adapter.capturedRequests[1].data, {
+        'type': 'timed',
+        'interval': 15,
+        'save': true,
+      });
+
+      await client.deleteTimelapse('benchy_20261212.mp4');
+      expect(adapter.capturedRequests[2].method, 'DELETE');
+      expect(
+        adapter.capturedRequests[2].path,
+        '/api/timelapse/benchy_20261212.mp4',
+      );
+    });
   });
 
   group('OctoPrintRestClient error handling', () {

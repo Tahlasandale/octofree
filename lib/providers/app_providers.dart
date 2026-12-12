@@ -234,6 +234,8 @@ class OctoSessionState {
     this.lastActionError,
     this.authHeaders = const {},
     this.connectedUsername,
+    this.timelapseData = const OctoTimelapseData(),
+    this.isLoadingTimelapses = false,
   });
 
   final PrinterStateSnapshot printer;
@@ -255,6 +257,8 @@ class OctoSessionState {
   final String? lastActionError;
   final Map<String, String> authHeaders;
   final String? connectedUsername;
+  final OctoTimelapseData timelapseData;
+  final bool isLoadingTimelapses;
 
   int? get currentLiveLayer {
     final index = gcodeIndex;
@@ -298,6 +302,8 @@ class OctoSessionState {
     bool clearLastActionError = false,
     Map<String, String>? authHeaders,
     String? connectedUsername,
+    OctoTimelapseData? timelapseData,
+    bool? isLoadingTimelapses,
   }) {
     return OctoSessionState(
       printer: printer ?? this.printer,
@@ -325,6 +331,8 @@ class OctoSessionState {
           : (lastActionError ?? this.lastActionError),
       authHeaders: authHeaders ?? this.authHeaders,
       connectedUsername: connectedUsername ?? this.connectedUsername,
+      timelapseData: timelapseData ?? this.timelapseData,
+      isLoadingTimelapses: isLoadingTimelapses ?? this.isLoadingTimelapses,
     );
   }
 }
@@ -492,8 +500,9 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
         authSession: session?.$2,
       );
 
-      // Refresh job, files & system commands in parallel
+      // Refresh job, files, timelapses & system commands in parallel
       unawaited(refreshFiles());
+      unawaited(refreshTimelapses());
       unawaited(_refreshSystemCommands());
       unawaited(_refreshJobOnce());
     } on OctoPrintApiException catch (e) {
@@ -886,6 +895,36 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
 
   Future<void> executeSystemCommand(OctoSystemCommand cmd) =>
       _runAction((r) => r.executeSystemCommand(cmd.source, cmd.action));
+
+  Future<void> refreshTimelapses() async {
+    final rest = _restClient;
+    if (rest == null) return;
+    state = state.copyWith(isLoadingTimelapses: true);
+    try {
+      final data = await rest.fetchTimelapses();
+      state = state.copyWith(timelapseData: data, isLoadingTimelapses: false);
+    } catch (_) {
+      state = state.copyWith(isLoadingTimelapses: false);
+    }
+  }
+
+  Future<void> setTimelapseMode(String type) async {
+    final rest = _restClient;
+    if (rest == null) return;
+    await _runAction((r) async {
+      final updated = await r.setTimelapseConfig(
+        type: type,
+        intervalSeconds: state.timelapseData.intervalSeconds,
+        save: true,
+      );
+      state = state.copyWith(timelapseData: updated);
+    });
+  }
+
+  Future<void> deleteTimelapse(String filename) async {
+    await _runAction((r) => r.deleteTimelapse(filename));
+    await refreshTimelapses();
+  }
 
   Future<void> shutdownServerWithPassword({
     required String username,

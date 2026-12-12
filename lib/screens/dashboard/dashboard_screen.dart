@@ -27,6 +27,8 @@ class DashboardScreen extends ConsumerWidget {
         return PreheatPresetsDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.macros:
         return MacrosDashboardCard(compact: cfg.compact);
+      case DashboardWidgetType.timelapses:
+        return TimelapsesDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.printerConnection:
         return PrinterConnectionDashboardCard(compact: cfg.compact);
     }
@@ -52,7 +54,8 @@ class DashboardScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final session = ref.watch(octoSessionProvider);
     final layout = settings.effectiveDashboardLayout;
-    final isPrintMode = session.isPrintWorkspaceActive(layout.autoSwitchWorkspace);
+    // Bascule automatique pure selon l'état réel de l'imprimante (bouton manuel masqué).
+    final isPrintMode = session.printer.isPrintingOrPaused;
     final widgets = isPrintMode ? layout.printWidgets : layout.prepareWidgets;
     final visibleWidgets = widgets.where((w) => w.visible).toList();
 
@@ -61,30 +64,18 @@ class DashboardScreen extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: Icon(Icons.build_circle_outlined, size: 18),
-                    label: Text('Préparation'),
-                  ),
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: Icon(Icons.print_outlined, size: 18),
-                    label: Text('Impression'),
-                  ),
-                ],
-                selected: {isPrintMode},
-                onSelectionChanged: (selection) {
-                  final target = selection.first;
-                  ref
-                      .read(octoSessionProvider.notifier)
-                      .setManualWorkspaceMode(target);
-                },
+            Chip(
+              avatar: Icon(
+                isPrintMode
+                    ? Icons.print_outlined
+                    : Icons.build_circle_outlined,
+                size: 16,
+              ),
+              label: Text(
+                isPrintMode ? 'Impression en cours' : 'Préparation',
               ),
             ),
-            const SizedBox(width: 8),
+            const Spacer(),
             IconButton.filledTonal(
               tooltip: 'Personnaliser les widgets',
               onPressed: () => _openLayoutEditor(context, ref, isPrintMode),

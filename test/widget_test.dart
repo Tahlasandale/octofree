@@ -128,28 +128,57 @@ void main() {
     await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
 
+    // En mode Impression active : pas de switch manuel, bascule auto en Impression
+    expect(find.byType(SegmentedButton<bool>), findsNothing);
+    expect(find.text('Impression en cours'), findsOneWidget);
+
     await tester.tap(find.text('Annuler'));
     await tester.pumpAndSettle();
     expect(find.text('Annuler l\'impression ?'), findsOneWidget);
 
     await tester.tap(find.text('Annuler').last);
     await tester.pumpAndSettle();
+  });
 
-    // Basculer en mode Préparation où le module Déplacements X/Y/Z & M112 est actif
-    await tester.tap(find.text('Préparation'));
+  testWidgets('Bascule automatiquement en Préparation si idle (M112, Perso extrusion/chauffe, Timelapses)',
+      (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        sessionState: const OctoSessionState(
+          printer: PrinterStateSnapshot(
+            connectionPhase: ConnectionPhase.connected,
+            stateText: 'Prête',
+            flags: PrinterFlags(operational: true, printing: false),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
+
+    expect(find.text('Préparation'), findsOneWidget);
+
+    final listScrollable = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
 
     await tester.scrollUntilVisible(
       find.text('M112'),
       300,
-      scrollable: find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: listScrollable,
     );
     await tester.tap(find.text('M112'));
     await tester.pumpAndSettle();
     expect(find.text('Arrêt d\'urgence (M112) ?'), findsOneWidget);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Timelapses'),
+      300,
+      scrollable: listScrollable,
+    );
+    expect(find.text('Timelapses'), findsOneWidget);
   });
 
   testWidgets('Affiche la bannière hors ligne si déconnecté avec bouton Configurer',
@@ -199,11 +228,17 @@ void main() {
 
   testWidgets('Permet de configurer une longueur d\'extrusion et des températures personnalisées',
       (tester) async {
-    await tester.pumpWidget(_buildTestApp());
-    await tester.pumpAndSettle();
-
-    // Basculer en mode Préparation
-    await tester.tap(find.text('Préparation'));
+    await tester.pumpWidget(
+      _buildTestApp(
+        sessionState: const OctoSessionState(
+          printer: PrinterStateSnapshot(
+            connectionPhase: ConnectionPhase.connected,
+            stateText: 'Prête',
+            flags: PrinterFlags(operational: true, printing: false),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final listScrollable = find.descendant(

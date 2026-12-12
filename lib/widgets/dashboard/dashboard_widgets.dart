@@ -7,6 +7,7 @@ import 'package:octofree/providers/app_providers.dart';
 import 'package:octofree/theme/app_theme.dart';
 import 'package:octofree/widgets/common/confirm_dialog.dart';
 import 'package:octofree/widgets/webcam/mjpeg_viewer.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
@@ -1091,6 +1092,118 @@ class MacrosDashboardCard extends ConsumerWidget {
               },
               child: Text(macro.name),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class TimelapsesDashboardCard extends ConsumerWidget {
+  const TimelapsesDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(octoSessionProvider);
+    final notifier = ref.read(octoSessionProvider.notifier);
+    final data = session.timelapseData;
+    final files = compact ? data.files.take(3).toList() : data.files;
+
+    return _SectionCard(
+      title: 'Timelapses',
+      icon: Icons.movie_creation_outlined,
+      trailing: IconButton(
+        tooltip: 'Actualiser les timelapses',
+        visualDensity: VisualDensity.compact,
+        onPressed: session.isLoadingTimelapses
+            ? null
+            : () => notifier.refreshTimelapses(),
+        icon: session.isLoadingTimelapses
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.refresh_rounded, size: 18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'off', label: Text('Désactivé')),
+              ButtonSegment(value: 'zchange', label: Text('Couche Z')),
+              ButtonSegment(value: 'timed', label: Text('Intervalle')),
+            ],
+            selected: {
+              const {'off', 'zchange', 'timed'}.contains(data.type)
+                  ? data.type
+                  : 'off',
+            },
+            onSelectionChanged: (s) => notifier.setTimelapseMode(s.first),
+          ),
+          const SizedBox(height: 10),
+          if (files.isEmpty)
+            Text(
+              'Aucun timelapse enregistré pour le moment.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            )
+          else
+            for (final f in files)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: const Icon(Icons.video_file_outlined),
+                title: Text(
+                  f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    if (f.sizeText != null) f.sizeText!,
+                    if (f.dateText != null) f.dateText!,
+                  ].join(' • '),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (f.url != null)
+                      IconButton(
+                        tooltip: 'Ouvrir / Télécharger',
+                        onPressed: () async {
+                          final uri = Uri.tryParse(f.url!);
+                          if (uri != null) {
+                            await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                      ),
+                    IconButton(
+                      tooltip: 'Supprimer',
+                      onPressed: () async {
+                        final ok = await showSafetyConfirmDialog(
+                          context,
+                          title: 'Supprimer ce timelapse ?',
+                          message:
+                              '« ${f.name} » sera définitivement supprimé du serveur.',
+                          confirmLabel: 'Supprimer',
+                        );
+                        if (ok) {
+                          await notifier.deleteTimelapse(f.name);
+                        }
+                      },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ),
         ],
       ),
     );

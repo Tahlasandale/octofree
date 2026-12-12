@@ -117,6 +117,48 @@ class OctoSystemCommand {
   }
 }
 
+class OctoTimelapseFile {
+  const OctoTimelapseFile({
+    required this.name,
+    this.sizeText,
+    this.bytes,
+    this.dateText,
+    this.url,
+  });
+
+  final String name;
+  final String? sizeText;
+  final int? bytes;
+  final String? dateText;
+  final String? url;
+
+  factory OctoTimelapseFile.fromJson(
+    Map<String, dynamic> json, {
+    String? Function(String?)? urlResolver,
+  }) {
+    final rawUrl = json['url'] as String?;
+    return OctoTimelapseFile(
+      name: (json['name'] as String?) ?? '',
+      sizeText: json['size'] as String?,
+      bytes: (json['bytes'] as num?)?.toInt(),
+      dateText: json['date'] as String?,
+      url: urlResolver != null ? urlResolver(rawUrl) : rawUrl,
+    );
+  }
+}
+
+class OctoTimelapseData {
+  const OctoTimelapseData({
+    this.type = 'off',
+    this.intervalSeconds = 10,
+    this.files = const [],
+  });
+
+  final String type;
+  final int intervalSeconds;
+  final List<OctoTimelapseFile> files;
+}
+
 class OctoPrintRestClient {
   OctoPrintRestClient({
     required this.profile,
@@ -555,6 +597,53 @@ class OctoPrintRestClient {
   }) async {
     await verifyLogin(username: username, password: password);
     await executeSystemCommand('core', 'shutdown');
+  }
+
+  Future<OctoTimelapseData> fetchTimelapses() async {
+    return _guard(() async {
+      final response =
+          await _dio.get<Map<String, dynamic>>('/api/timelapse');
+      return _parseTimelapseData(response.data ?? const {});
+    });
+  }
+
+  Future<OctoTimelapseData> setTimelapseConfig({
+    required String type,
+    int? intervalSeconds,
+    bool save = true,
+  }) async {
+    return _guard(() async {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/timelapse',
+        data: <String, dynamic>{
+          'type': type,
+          'interval': ?intervalSeconds,
+          'save': save,
+        },
+      );
+      return _parseTimelapseData(response.data ?? const {});
+    });
+  }
+
+  Future<void> deleteTimelapse(String filename) async {
+    return _guard(() async {
+      await _dio.delete<void>(
+        '/api/timelapse/${Uri.encodeComponent(filename)}',
+      );
+    });
+  }
+
+  OctoTimelapseData _parseTimelapseData(Map<String, dynamic> data) {
+    final config = data['config'] as Map<String, dynamic>? ?? const {};
+    final rawFiles = data['files'] as List? ?? const [];
+    return OctoTimelapseData(
+      type: (config['type'] as String?) ?? 'off',
+      intervalSeconds: (config['interval'] as num?)?.toInt() ?? 10,
+      files: rawFiles
+          .whereType<Map<String, dynamic>>()
+          .map((item) => OctoTimelapseFile.fromJson(item, urlResolver: resolveUrl))
+          .toList(),
+    );
   }
 
   Future<Uint8List> fetchSnapshotBytes(String snapshotUrl) async {

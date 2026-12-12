@@ -196,4 +196,58 @@ void main() {
     expect(find.text('Alerte fin de la 1re couche'), findsOneWidget);
     expect(find.text('Alerte fin de la 3e couche'), findsOneWidget);
   });
+
+  testWidgets('Permet de configurer une longueur d\'extrusion et des températures personnalisées',
+      (tester) async {
+    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpAndSettle();
+
+    // Basculer en mode Préparation
+    await tester.tap(find.text('Préparation'));
+    await tester.pumpAndSettle();
+
+    final listScrollable = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
+
+    // 1. Extrusion personnalisée
+    await tester.scrollUntilVisible(
+      find.text('Perso (15 mm)'),
+      300,
+      scrollable: listScrollable,
+    );
+    await tester.ensureVisible(find.text('Perso (15 mm)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Perso (15 mm)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Longueur d\'extrusion personnalisée'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '75');
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Extruder (75 mm)'), findsOneWidget);
+    expect(find.text('Rétracter (75 mm)'), findsOneWidget);
+
+    // 2. Températures personnalisées
+    await tester.scrollUntilVisible(
+      find.text('Perso • 215°/65°'),
+      300,
+      scrollable: listScrollable,
+    );
+    await tester.ensureVisible(find.text('Perso • 215°/65°'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Perso • 215°/65°'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Températures personnalisées'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), '240');
+    await tester.enterText(fields.at(1), '85');
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perso • 240°/85°'), findsOneWidget);
+  });
 }

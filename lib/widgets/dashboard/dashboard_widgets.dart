@@ -880,11 +880,34 @@ class ExtruderControlDashboardCard extends ConsumerStatefulWidget {
 
 class _ExtruderControlDashboardCardState
     extends ConsumerState<ExtruderControlDashboardCard> {
-  double _extrudeMm = 10.0;
+  static const List<double> _presetLengths = [5.0, 10.0, 25.0, 50.0];
+  double _selectedPresetMm = 10.0;
+  bool _useCustom = false;
+
+  String _formatMm(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  Future<void> _openCustomExtrudeDialog(double currentCustom) async {
+    final parsed = await showDialog<double>(
+      context: context,
+      builder: (_) => _CustomExtrudeDialog(
+        initialText: _formatMm(currentCustom),
+      ),
+    );
+
+    if (parsed != null && parsed > 0 && parsed <= 500) {
+      await ref.read(settingsProvider.notifier).setCustomExtrudeMm(parsed);
+      if (mounted) {
+        setState(() => _useCustom = true);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final notifier = ref.read(octoSessionProvider.notifier);
+    final customMm = ref.watch(settingsProvider).customExtrudeMm;
+    final activeMm = _useCustom ? customMm : _selectedPresetMm;
 
     return _SectionCard(
       title: 'Extrudeur & Filament',
@@ -893,15 +916,29 @@ class _ExtruderControlDashboardCardState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!widget.compact) ...[
-            SegmentedButton<double>(
-              segments: const [
-                ButtonSegment(value: 5.0, label: Text('5')),
-                ButtonSegment(value: 10.0, label: Text('10')),
-                ButtonSegment(value: 25.0, label: Text('25')),
-                ButtonSegment(value: 50.0, label: Text('50')),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final len in _presetLengths)
+                  ChoiceChip(
+                    label: Text('${len.toInt()} mm', style: AppTheme.tabularStyle),
+                    selected: !_useCustom && _selectedPresetMm == len,
+                    onSelected: (_) => setState(() {
+                      _useCustom = false;
+                      _selectedPresetMm = len;
+                    }),
+                  ),
+                ChoiceChip(
+                  avatar: const Icon(Icons.edit_rounded, size: 16),
+                  label: Text(
+                    'Perso (${_formatMm(customMm)} mm)',
+                    style: AppTheme.tabularStyle,
+                  ),
+                  selected: _useCustom,
+                  onSelected: (_) => _openCustomExtrudeDialog(customMm),
+                ),
               ],
-              selected: {_extrudeMm},
-              onSelectionChanged: (s) => setState(() => _extrudeMm = s.first),
             ),
             const SizedBox(height: 12),
           ],
@@ -909,17 +946,23 @@ class _ExtruderControlDashboardCardState
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => notifier.extrude(-_extrudeMm),
+                  onPressed: () => notifier.extrude(-activeMm),
                   icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                  label: Text('Rétracter (${_extrudeMm.toInt()} mm)'),
+                  label: Text(
+                    'Rétracter (${_formatMm(activeMm)} mm)',
+                    style: AppTheme.tabularStyle,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: () => notifier.extrude(_extrudeMm),
+                  onPressed: () => notifier.extrude(activeMm),
                   icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                  label: Text('Extruder (${_extrudeMm.toInt()} mm)'),
+                  label: Text(
+                    'Extruder (${_formatMm(activeMm)} mm)',
+                    style: AppTheme.tabularStyle,
+                  ),
                 ),
               ),
             ],
@@ -935,9 +978,38 @@ class PreheatPresetsDashboardCard extends ConsumerWidget {
 
   final bool compact;
 
+  Future<void> _openCustomPreheatDialog(
+    BuildContext context,
+    WidgetRef ref,
+    double currentNozzle,
+    double currentBed,
+  ) async {
+    final result = await showDialog<({double nozzle, double bed, bool heat})>(
+      context: context,
+      builder: (_) => _CustomPreheatDialog(
+        initialNozzle: currentNozzle,
+        initialBed: currentBed,
+      ),
+    );
+
+    if (result == null) return;
+    final n = result.nozzle.clamp(0.0, 320.0);
+    final b = result.bed.clamp(0.0, 130.0);
+    await ref.read(settingsProvider.notifier).setCustomPreheat(
+          nozzle: n,
+          bed: b,
+        );
+    if (result.heat) {
+      final session = ref.read(octoSessionProvider.notifier);
+      await session.setToolTarget(n);
+      await session.setBedTarget(b);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final presets = ref.watch(settingsProvider).temperaturePresets;
+    final settings = ref.watch(settingsProvider);
+    final presets = settings.temperaturePresets;
     final notifier = ref.read(octoSessionProvider.notifier);
 
     return _SectionCard(
@@ -960,6 +1032,21 @@ class PreheatPresetsDashboardCard extends ConsumerWidget {
                 style: AppTheme.tabularStyle,
               ),
             ),
+          FilledButton.tonalIcon(
+            onPressed: () => _openCustomPreheatDialog(
+              context,
+              ref,
+              settings.customPreheatNozzle,
+              settings.customPreheatBed,
+            ),
+            icon: const Icon(Icons.edit_rounded, size: 16),
+            label: Text(
+              compact
+                  ? 'Perso'
+                  : 'Perso • ${settings.customPreheatNozzle.toInt()}°/${settings.customPreheatBed.toInt()}°',
+              style: AppTheme.tabularStyle,
+            ),
+          ),
         ],
       ),
     );
@@ -1042,6 +1129,161 @@ class PrinterConnectionDashboardCard extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CustomExtrudeDialog extends StatefulWidget {
+  const _CustomExtrudeDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_CustomExtrudeDialog> createState() => _CustomExtrudeDialogState();
+}
+
+class _CustomExtrudeDialogState extends State<_CustomExtrudeDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Longueur d\'extrusion personnalisée'),
+      content: TextField(
+        controller: _controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Longueur (mm)',
+          suffixText: 'mm',
+          hintText: 'Ex : 15 ou 100',
+        ),
+        onSubmitted: (val) {
+          final v = double.tryParse(val.trim().replaceAll(',', '.'));
+          Navigator.of(context).pop(v);
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final v = double.tryParse(
+              _controller.text.trim().replaceAll(',', '.'),
+            );
+            Navigator.of(context).pop(v);
+          },
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomPreheatDialog extends StatefulWidget {
+  const _CustomPreheatDialog({
+    required this.initialNozzle,
+    required this.initialBed,
+  });
+
+  final double initialNozzle;
+  final double initialBed;
+
+  @override
+  State<_CustomPreheatDialog> createState() => _CustomPreheatDialogState();
+}
+
+class _CustomPreheatDialogState extends State<_CustomPreheatDialog> {
+  late final TextEditingController _nozzleCtrl;
+  late final TextEditingController _bedCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nozzleCtrl = TextEditingController(
+      text: widget.initialNozzle.toStringAsFixed(0),
+    );
+    _bedCtrl = TextEditingController(
+      text: widget.initialBed.toStringAsFixed(0),
+    );
+  }
+
+  @override
+  void dispose() {
+    _nozzleCtrl.dispose();
+    _bedCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Températures personnalisées'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nozzleCtrl,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Buse (°C)',
+              suffixText: '°C',
+              hintText: '0 à 320',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _bedCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Plateau (°C)',
+              suffixText: '°C',
+              hintText: '0 à 130',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        OutlinedButton(
+          onPressed: () {
+            final n = double.tryParse(_nozzleCtrl.text.trim());
+            final b = double.tryParse(_bedCtrl.text.trim());
+            if (n != null && b != null) {
+              Navigator.of(context).pop((nozzle: n, bed: b, heat: false));
+            }
+          },
+          child: const Text('Enregistrer'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final n = double.tryParse(_nozzleCtrl.text.trim());
+            final b = double.tryParse(_bedCtrl.text.trim());
+            if (n != null && b != null) {
+              Navigator.of(context).pop((nozzle: n, bed: b, heat: true));
+            }
+          },
+          child: const Text('Chauffer'),
+        ),
+      ],
     );
   }
 }

@@ -284,5 +284,33 @@ void main() {
       expect(firstChannel.isClosed, isTrue);
       expect(secondChannel.isClosed, isFalse);
     });
+
+    test('pauseForBackground stops reconnect loops and resumeFromBackground reconnects immediately', () async {
+      final channels = <_FakeWebSocketChannel>[];
+      final client = OctoPrintSocketClient(
+        baseUrl: 'http://octopi.local',
+        reconnectDelays: const [Duration(milliseconds: 20)],
+        channelFactory: (uri, headers) {
+          final ch = _FakeWebSocketChannel();
+          channels.add(ch);
+          return ch;
+        },
+      );
+      addTearDown(client.dispose);
+
+      await client.connect(authUser: 'pi', authSession: 'sess1');
+      expect(channels, hasLength(1));
+
+      await client.pauseForBackground();
+      expect(channels.first.isClosed, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // Aucune reconnexion en boucle tant que l'appli est en veille.
+      expect(channels, hasLength(1));
+
+      await client.resumeFromBackground(authUser: 'pi', authSession: 'sess2');
+      expect(channels, hasLength(2));
+      expect(channels.last.sentMessages.last, jsonEncode({'auth': 'pi:sess2'}));
+    });
   });
 }

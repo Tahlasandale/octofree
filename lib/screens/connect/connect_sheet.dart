@@ -61,6 +61,14 @@ class _PrinterFormSheetState extends ConsumerState<PrinterFormSheet> {
     _webcamRotation = e?.webcam.rotationDegrees ?? 0;
     _flipH = e?.webcam.flipHorizontal ?? false;
     _flipV = e?.webcam.flipVertical ?? false;
+
+    if (e == null) {
+      Future.microtask(() {
+        if (mounted && !_isScanning) {
+          _toggleMdnsScan();
+        }
+      });
+    }
   }
 
   @override

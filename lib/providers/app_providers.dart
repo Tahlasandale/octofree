@@ -194,6 +194,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setHideTerminalNoise(bool hide) =>
       _update(state.copyWith(hideTerminalNoise: hide));
+
+  Future<void> setCustomExtrudeMm(double mm) =>
+      _update(state.copyWith(customExtrudeMm: mm));
+
+  Future<void> setCustomPreheat({
+    required double nozzle,
+    required double bed,
+  }) =>
+      _update(
+        state.copyWith(
+          customPreheatNozzle: nozzle,
+          customPreheatBed: bed,
+        ),
+      );
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
@@ -326,11 +340,21 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
   PrintMonitorService? _monitor;
   String? _connectedProfileId;
   int _connectedRevision = -1;
+  AppLifecycleListener? _lifecycleListener;
 
   @override
   OctoSessionState build() {
-    ref.onDispose(_teardownConnection);
+    ref.onDispose(() {
+      _lifecycleListener?.dispose();
+      _lifecycleListener = null;
+      _teardownConnection();
+    });
     if (autoConnect) {
+      _lifecycleListener = AppLifecycleListener(
+        onPause: () => unawaited(_handleAppPaused()),
+        onHide: () => unawaited(_handleAppPaused()),
+        onResume: () => unawaited(_handleAppResumed()),
+      );
       ref.listen<ProfilesState>(profilesProvider, (previous, next) {
         final active = next.activeProfile;
         if (active != null &&
@@ -344,6 +368,24 @@ class OctoSessionNotifier extends Notifier<OctoSessionState> {
       });
     }
     return initialState ?? const OctoSessionState();
+  }
+
+  Future<void> _handleAppPaused() async {
+    await _socketClient?.pauseForBackground();
+  }
+
+  Future<void> _handleAppResumed() async {
+    final socket = _socketClient;
+    final rest = _restClient;
+    if (socket == null || rest == null) return;
+    (String, String)? session;
+    try {
+      session = await rest.passiveLogin();
+    } catch (_) {}
+    await socket.resumeFromBackground(
+      authUser: session?.$1,
+      authSession: session?.$2,
+    );
   }
 
   void _teardownConnection() {

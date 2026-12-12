@@ -107,6 +107,7 @@ class OctoPrintSocketClient {
   int _reconnectAttempt = 0;
   bool _disposed = false;
   bool _manuallyDisconnected = false;
+  bool _pausedForBackground = false;
 
   String? _authUser;
   String? _authSession;
@@ -152,9 +153,32 @@ class OctoPrintSocketClient {
     _authUser = authUser ?? _authUser;
     _authSession = authSession ?? _authSession;
     _manuallyDisconnected = false;
+    _pausedForBackground = false;
     _reconnectAttempt = 0;
 
     await _openConnection(isReconnect: false);
+  }
+
+  /// Met en pause proprement le WebSocket lorsque l'application passe en
+  /// arrière-plan ou que l'écran est verrouillé, évitant les boucles de
+  /// reconnexion inutiles sous Android Doze.
+  Future<void> pauseForBackground() async {
+    if (_disposed || _manuallyDisconnected || _pausedForBackground) return;
+    _pausedForBackground = true;
+    _connectGeneration++;
+    _cancelReconnectTimer();
+    await _closeActiveChannel();
+  }
+
+  /// Reprend immédiatement la connexion WebSocket au déverrouillage / retour
+  /// au premier plan, sans attendre un backoff exponentiel résiduel.
+  Future<void> resumeFromBackground({String? authUser, String? authSession}) async {
+    if (_disposed || _manuallyDisconnected || !_pausedForBackground) return;
+    _pausedForBackground = false;
+    _authUser = authUser ?? _authUser;
+    _authSession = authSession ?? _authSession;
+    _reconnectAttempt = 0;
+    await _openConnection(isReconnect: true);
   }
 
   Future<void> _openConnection({required bool isReconnect}) async {
@@ -245,6 +269,7 @@ class OctoPrintSocketClient {
     return IOWebSocketChannel.connect(
       uri,
       headers: headers.isEmpty ? null : headers,
+      pingInterval: const Duration(seconds: 15),
       customClient: customClient,
     );
   }
@@ -356,7 +381,10 @@ class OctoPrintSocketClient {
   }
 
   void _scheduleReconnect(int generation, {String? errorMessage}) {
-    if (generation != _connectGeneration || _disposed || _manuallyDisconnected) {
+    if (generation != _connectGeneration ||
+        _disposed ||
+        _manuallyDisconnected ||
+        _pausedForBackground) {
       return;
     }
 

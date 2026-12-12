@@ -174,14 +174,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       body: Column(
         children: [
           if (activeProfile != null &&
-              session.printer.connectionPhase != ConnectionPhase.connected)
+              (session.printer.connectionPhase == ConnectionPhase.connecting ||
+                  session.printer.connectionPhase ==
+                      ConnectionPhase.reconnecting))
+            const LinearProgressIndicator(minHeight: 2),
+          if (activeProfile != null &&
+              (session.printer.connectionPhase == ConnectionPhase.error ||
+                  session.printer.connectionPhase ==
+                      ConnectionPhase.disconnected))
             MaterialBanner(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               content: Text(
-                session.printer.connectionPhase == ConnectionPhase.reconnecting
-                    ? 'Reconnexion au serveur OctoPrint…'
-                    : (session.printer.errorMessage ??
-                        'Hors ligne — données temps réel indisponibles'),
+                session.printer.errorMessage ??
+                    'Hors ligne — données temps réel indisponibles',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

@@ -212,6 +212,9 @@ void main() {
         ),
         babystepStepMm: 0.05,
         hideTerminalNoise: false,
+        customExtrudeMm: 42.5,
+        customPreheatNozzle: 225,
+        customPreheatBed: 70,
       );
 
       await persistence.saveSettings(customSettings);
@@ -224,6 +227,9 @@ void main() {
       expect(loaded.notifications.customLayerMilestones, [5, 10]);
       expect(loaded.babystepStepMm, 0.05);
       expect(loaded.hideTerminalNoise, isFalse);
+      expect(loaded.customExtrudeMm, 42.5);
+      expect(loaded.customPreheatNozzle, 225);
+      expect(loaded.customPreheatBed, 70);
 
       // Simulate legacy JSON missing newer fields.
       File('${tempDir.path}/app_settings.json').writeAsStringSync(
@@ -235,6 +241,9 @@ void main() {
       expect(legacyLoaded.notifications.enabled, isTrue);
       expect(legacyLoaded.temperaturePresets, isNotEmpty);
       expect(legacyLoaded.macros, isNotEmpty);
+      expect(legacyLoaded.customExtrudeMm, 15.0);
+      expect(legacyLoaded.customPreheatNozzle, 215.0);
+      expect(legacyLoaded.customPreheatBed, 65.0);
     });
   });
 

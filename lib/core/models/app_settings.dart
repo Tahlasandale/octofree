@@ -114,6 +114,9 @@ class AppSettings {
     this.notifications = const NotificationSettings(),
     this.babystepStepMm = 0.02,
     this.hideTerminalNoise = true,
+    this.customExtrudeMm = 15.0,
+    this.customPreheatNozzle = 215.0,
+    this.customPreheatBed = 65.0,
   });
 
   final int schemaVersion;
@@ -126,6 +129,9 @@ class AppSettings {
   final NotificationSettings notifications;
   final double babystepStepMm;
   final bool hideTerminalNoise;
+  final double customExtrudeMm;
+  final double customPreheatNozzle;
+  final double customPreheatBed;
 
   DashboardLayout get effectiveDashboardLayout =>
       dashboardLayout ?? DashboardLayout.defaults();
@@ -141,6 +147,9 @@ class AppSettings {
     NotificationSettings? notifications,
     double? babystepStepMm,
     bool? hideTerminalNoise,
+    double? customExtrudeMm,
+    double? customPreheatNozzle,
+    double? customPreheatBed,
   }) {
     return AppSettings(
       schemaVersion: schemaVersion ?? this.schemaVersion,
@@ -153,6 +162,9 @@ class AppSettings {
       notifications: notifications ?? this.notifications,
       babystepStepMm: babystepStepMm ?? this.babystepStepMm,
       hideTerminalNoise: hideTerminalNoise ?? this.hideTerminalNoise,
+      customExtrudeMm: customExtrudeMm ?? this.customExtrudeMm,
+      customPreheatNozzle: customPreheatNozzle ?? this.customPreheatNozzle,
+      customPreheatBed: customPreheatBed ?? this.customPreheatBed,
     );
   }
 
@@ -168,6 +180,9 @@ class AppSettings {
         'notifications': notifications.toJson(),
         'babystepStepMm': babystepStepMm,
         'hideTerminalNoise': hideTerminalNoise,
+        'customExtrudeMm': customExtrudeMm,
+        'customPreheatNozzle': customPreheatNozzle,
+        'customPreheatBed': customPreheatBed,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic>? json) {
@@ -207,6 +222,10 @@ class AppSettings {
       ),
       babystepStepMm: (json['babystepStepMm'] as num?)?.toDouble() ?? 0.02,
       hideTerminalNoise: (json['hideTerminalNoise'] as bool?) ?? true,
+      customExtrudeMm: (json['customExtrudeMm'] as num?)?.toDouble() ?? 15.0,
+      customPreheatNozzle:
+          (json['customPreheatNozzle'] as num?)?.toDouble() ?? 215.0,
+      customPreheatBed: (json['customPreheatBed'] as num?)?.toDouble() ?? 65.0,
     );
   }
 }

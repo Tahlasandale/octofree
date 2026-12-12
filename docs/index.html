@@ -396,6 +396,95 @@
       .download-band {
         padding: 28px 22px;
       }
+
+      .scroll-mascot {
+        width: 56px;
+        height: 56px;
+        right: 14px;
+        bottom: 14px;
+      }
+    }
+
+    /* Animations sobres & Mascotte qui suit au scroll */
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .phone-shot {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .phone-shot:hover {
+      transform: translateY(-4px);
+    }
+
+    .scroll-mascot {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 30;
+      width: 68px;
+      height: 68px;
+      border-radius: 999px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      will-change: transform;
+      transition: background-color 0.2s ease;
+    }
+
+    .scroll-mascot:hover {
+      background-color: var(--surface-strong);
+    }
+
+    .scroll-mascot svg {
+      width: 48px;
+      height: 48px;
+      overflow: visible;
+    }
+
+    .mascot-float {
+      animation: mascotBob 3.2s ease-in-out infinite;
+      transform-origin: center;
+    }
+
+    .mascot-eyes {
+      animation: mascotBlink 4.8s ease-in-out infinite;
+      transform-origin: 50% 42%;
+    }
+
+    @keyframes mascotBob {
+      0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+      50% { transform: translateY(-4px) rotate(1.5deg); }
+    }
+
+    @keyframes mascotBlink {
+      0%, 92%, 100% { transform: scaleY(1); }
+      95% { transform: scaleY(0.12); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .reveal {
+        opacity: 1;
+        transform: none;
+        transition: none;
+      }
+      .mascot-float,
+      .mascot-eyes {
+        animation: none;
+      }
     }
   </style>
 </head>
@@ -444,14 +533,14 @@
       </div>
     </section>
 
-    <section id="fonctionnalites">
+    <section id="fonctionnalites" class="reveal">
       <h2 class="section-title">Tout ce qu'il faut, rien de verrouillé</h2>
       <p class="section-lead">
         Les applications Android populaires pour OctoPrint sont fermées et bourrées de paywalls. OctoFree réunit l'essentiel dans une interface sobre, rapide et configurable.
       </p>
 
       <div class="features-grid">
-        <div class="feature">
+        <div class="feature reveal">
           <span class="feature-tag">Zéro plugin requis</span>
           <h3>Aperçu G-code couche par couche</h3>
           <p>Visualisez en direct la couche courante (déjà imprimée vs restante) et la position de la buse directement en Canvas 2D, sans installer de plugin côté serveur.</p>
@@ -489,13 +578,13 @@
       </div>
     </section>
 
-    <section id="apercu">
+    <section id="apercu" class="reveal">
       <h2 class="section-title">Aperçu de l'interface</h2>
       <p class="section-lead">
         Captures générées automatiquement à chaque évolution depuis le dépôt.
       </p>
       <div class="shots-grid">
-        <figure class="shot-item">
+        <figure class="shot-item reveal">
           <img src="screenshots/dashboard_print.png" alt="Accueil en mode Impression" loading="lazy" />
           <figcaption>Accueil — Mode Impression</figcaption>
         </figure>
@@ -514,7 +603,7 @@
       </div>
     </section>
 
-    <section id="telecharger">
+    <section id="telecharger" class="reveal">
       <div class="download-band">
         <div>
           <h2>Prêt à installer sur votre téléphone ?</h2>
@@ -533,6 +622,30 @@
       </div>
     </section>
   </main>
+
+  <button class="scroll-mascot" id="scroll-mascot" type="button" aria-label="Remonter en haut de la page" title="Remonter en haut">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <g class="mascot-float">
+        <path d="M 38 72 C 26 84, 16 80, 12 70 C 10 64, 16 58, 22 62 C 26 65, 28 70, 36 68 Z" fill="#D12D4E"/>
+        <path d="M 82 72 C 94 84, 104 80, 108 70 C 110 64, 104 58, 98 62 C 94 65, 92 70, 84 68 Z" fill="#D12D4E"/>
+        <path d="M 46 76 C 42 94, 34 102, 26 98 C 20 94, 22 86, 28 86 C 34 86, 38 82, 42 74 Z" fill="#F24C6B"/>
+        <path d="M 74 76 C 78 94, 86 102, 94 98 C 100 94, 98 86, 92 86 C 86 86, 82 82, 78 74 Z" fill="#F24C6B"/>
+        <path d="M 55 78 C 54 94, 50 104, 45 104 C 40 104, 39 97, 44 93 C 47 90, 49 84, 51 77 Z" fill="#F24C6B"/>
+        <path d="M 65 78 C 66 94, 70 104, 75 104 C 80 104, 81 97, 76 93 C 73 90, 71 84, 69 77 Z" fill="#F24C6B"/>
+        <path d="M 60 18 C 36 18, 22 34, 22 54 C 22 72, 36 82, 60 82 C 84 82, 98 72, 98 54 C 98 34, 84 18, 60 18 Z" fill="#F24C6B"/>
+        <ellipse cx="48" cy="34" rx="16" ry="10" transform="rotate(-18 48 34)" fill="#FFFFFF" opacity="0.28"/>
+        <ellipse cx="38" cy="60" rx="5.5" ry="3.2" fill="#FF9EB0" opacity="0.65"/>
+        <ellipse cx="82" cy="60" rx="5.5" ry="3.2" fill="#FF9EB0" opacity="0.65"/>
+        <g class="mascot-eyes">
+          <circle cx="46" cy="52" r="7.2" fill="#1A1118"/>
+          <circle cx="43.5" cy="49.5" r="2.6" fill="#FFFFFF"/>
+          <circle cx="74" cy="52" r="7.2" fill="#1A1118"/>
+          <circle cx="71.5" cy="49.5" r="2.6" fill="#FFFFFF"/>
+        </g>
+        <path d="M 54 62 Q 60 68 66 62" fill="none" stroke="#1A1118" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </svg>
+  </button>
 
   <footer>
     <div class="container footer-inner">
@@ -561,6 +674,61 @@
         root.setAttribute('data-theme', next);
         localStorage.setItem('octofree-site-theme', next);
       });
+
+      // Animations d'apparition au scroll
+      const revealEls = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-visible');
+                observer.unobserve(entry.target);
+              }
+            }
+          },
+          { threshold: 0.12 }
+        );
+        revealEls.forEach((el) => observer.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add('is-visible'));
+      }
+
+      // Mascotte animée qui suit le scroll en douceur
+      const mascot = document.getElementById('scroll-mascot');
+      if (mascot) {
+        let targetY = 0;
+        let currentY = 0;
+        let rafId = null;
+
+        const updateMascot = () => {
+          currentY += (targetY - currentY) * 0.14;
+          const tilt = Math.max(-8, Math.min(8, (targetY - currentY) * 0.35));
+          mascot.style.transform = `translate3d(0, ${currentY.toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
+          if (Math.abs(targetY - currentY) > 0.15) {
+            rafId = requestAnimationFrame(updateMascot);
+          } else {
+            rafId = null;
+          }
+        };
+
+        window.addEventListener(
+          'scroll',
+          () => {
+            const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+            const ratio = window.scrollY / maxScroll;
+            targetY = -Math.sin(ratio * Math.PI) * 18 - ratio * 14;
+            if (!rafId) {
+              rafId = requestAnimationFrame(updateMascot);
+            }
+          },
+          { passive: true }
+        );
+
+        mascot.addEventListener('click', () => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      }
 
       // Récupère automatiquement la dernière version publiée sur GitHub Releases
       fetch('https://api.github.com/repos/Tahlasandale/octofree/releases/latest')

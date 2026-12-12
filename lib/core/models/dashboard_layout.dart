@@ -1,6 +1,7 @@
 enum DashboardWidgetType {
   webcam('webcam', 'Caméra Live'),
   gcodePreview('gcode_preview', 'Aperçu G-code (Couches)'),
+  preview3d('preview3d', 'Aperçu 3D (Objet fini)'),
   jobStatus('job_status', 'Statut & Progression'),
   temperatures('temperatures', 'Températures & Graphique'),
   jogControl('jog_control', 'Déplacements X/Y/Z & M112'),
@@ -130,6 +131,10 @@ class DashboardLayout {
           visible: false,
         ),
         DashboardWidgetConfig(
+          type: DashboardWidgetType.preview3d,
+          visible: false,
+        ),
+        DashboardWidgetConfig(
           type: DashboardWidgetType.liveTuning,
           visible: false,
         ),
@@ -139,6 +144,10 @@ class DashboardLayout {
         DashboardWidgetConfig(type: DashboardWidgetType.webcam, visible: true),
         DashboardWidgetConfig(
           type: DashboardWidgetType.gcodePreview,
+          visible: true,
+        ),
+        DashboardWidgetConfig(
+          type: DashboardWidgetType.preview3d,
           visible: true,
         ),
         DashboardWidgetConfig(

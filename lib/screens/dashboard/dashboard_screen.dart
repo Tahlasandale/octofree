@@ -13,6 +13,8 @@ class DashboardScreen extends ConsumerWidget {
         return WebcamDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.gcodePreview:
         return GcodePreviewDashboardCard(compact: cfg.compact);
+      case DashboardWidgetType.preview3d:
+        return Gcode3dPreviewDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.jobStatus:
         return JobStatusDashboardCard(compact: cfg.compact);
       case DashboardWidgetType.temperatures:

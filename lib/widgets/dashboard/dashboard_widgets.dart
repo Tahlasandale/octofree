@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:octofree/core/gcode/gcode_3d_painter.dart';
+import 'package:octofree/core/gcode/gcode_layer_index.dart';
 import 'package:octofree/core/gcode/gcode_layer_painter.dart';
 import 'package:octofree/core/models/models.dart';
 import 'package:octofree/providers/app_providers.dart';
@@ -212,6 +214,161 @@ class GcodePreviewDashboardCard extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class Gcode3dPreviewDashboardCard extends ConsumerStatefulWidget {
+  const Gcode3dPreviewDashboardCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  ConsumerState<Gcode3dPreviewDashboardCard> createState() =>
+      _Gcode3dPreviewDashboardCardState();
+}
+
+class _Gcode3dPreviewDashboardCardState
+    extends ConsumerState<Gcode3dPreviewDashboardCard> {
+  double _yawRad = Gcode3dPainter.defaultYawRad;
+  double _pitchRad = Gcode3dPainter.defaultPitchRad;
+  double _zoom = 1.0;
+  double _startZoom = 1.0;
+  Offset? _lastFocalPoint;
+
+  GcodeLayerIndex? _cachedIndex;
+  List<GcodeSegment3d> _segments = const [];
+  double _zMax = 0;
+
+  bool get _isDefaultView =>
+      (_yawRad - Gcode3dPainter.defaultYawRad).abs() < 1e-9 &&
+      (_pitchRad - Gcode3dPainter.defaultPitchRad).abs() < 1e-9 &&
+      (_zoom - 1.0).abs() < 1e-9;
+
+  List<GcodeSegment3d> _segmentsFor(GcodeLayerIndex index) {
+    if (!identical(_cachedIndex, index)) {
+      _cachedIndex = index;
+      _segments = Gcode3dPainter.sampleExtrusionSegments(index);
+      var maxZ = 0.0;
+      for (final layer in index.layers) {
+        if (layer.zHeight > maxZ) maxZ = layer.zHeight;
+      }
+      _zMax = maxZ;
+    }
+    return _segments;
+  }
+
+  void _resetView() {
+    setState(() {
+      _yawRad = Gcode3dPainter.defaultYawRad;
+      _pitchRad = Gcode3dPainter.defaultPitchRad;
+      _zoom = 1.0;
+    });
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _startZoom = _zoom;
+    _lastFocalPoint = details.focalPoint;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final lastFocalPoint = _lastFocalPoint;
+    setState(() {
+      if (lastFocalPoint != null) {
+        final delta = details.focalPoint - lastFocalPoint;
+        _yawRad += delta.dx * 0.01;
+        _pitchRad =
+            (_pitchRad + delta.dy * 0.01).clamp(-1.45, 1.45).toDouble();
+      }
+      _lastFocalPoint = details.focalPoint;
+      _zoom = (_startZoom * details.scale).clamp(0.4, 5.0).toDouble();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(octoSessionProvider);
+    final profile = ref.watch(profilesProvider).activeProfile;
+    final scheme = Theme.of(context).colorScheme;
+    final index = session.gcodeIndex;
+    final segments = index == null
+        ? const <GcodeSegment3d>[]
+        : _segmentsFor(index);
+    final hasPreview =
+        index != null && index.isNotEmpty && segments.isNotEmpty;
+
+    return _SectionCard(
+      title: 'Aperçu 3D',
+      icon: Icons.view_in_ar_rounded,
+      trailing: hasPreview && !_isDefaultView
+          ? IconButton(
+              tooltip: 'Recentrer la vue',
+              visualDensity: VisualDensity.compact,
+              onPressed: _resetView,
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: widget.compact ? 150 : 220,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: ColoredBox(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                child: index == null || index.isEmpty || segments.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Lancez ou sélectionnez un G-code pour afficher les couches.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      )
+                    : GestureDetector(
+                        key: const Key('gcode3d-preview-gesture'),
+                        behavior: HitTestBehavior.opaque,
+                        onScaleStart: _onScaleStart,
+                        onScaleUpdate: _onScaleUpdate,
+                        onDoubleTap: _resetView,
+                        child: CustomPaint(
+                          painter: Gcode3dPainter(
+                            segments: segments,
+                            minX: index.minX,
+                            maxX: index.maxX,
+                            minY: index.minY,
+                            maxY: index.maxY,
+                            zMax: _zMax,
+                            bedWidthMm: profile?.bedWidthMm ?? 220,
+                            bedDepthMm: profile?.bedDepthMm ?? 220,
+                            bedOriginCenter:
+                                profile?.bedOriginCenter ?? false,
+                            yawRad: _yawRad,
+                            pitchRad: _pitchRad,
+                            zoom: _zoom,
+                            lineColor: scheme.primary,
+                            bedColor: scheme.outlineVariant
+                                .withValues(alpha: 0.4),
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          if (hasPreview) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Glissez pour pivoter • Pincez pour zoomer • Double-tap pour recentrer',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
             ),
           ],
         ],

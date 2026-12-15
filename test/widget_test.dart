@@ -286,4 +286,38 @@ void main() {
 
     expect(find.text('Perso • 240°/85°'), findsOneWidget);
   });
+
+  testWidgets('Onglet Fichiers affiche le bouton Aperçu 3D / Couches et ouvre la preview',
+      (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        initialTab: 1,
+        sessionState: const OctoSessionState(
+          printer: PrinterStateSnapshot(
+            connectionPhase: ConnectionPhase.connected,
+            stateText: 'Prête',
+            flags: PrinterFlags(operational: true),
+          ),
+          files: [
+            OctoFile(
+              name: 'benchy.gcode',
+              path: 'benchy.gcode',
+              origin: 'local',
+              type: 'machinecode',
+              size: 102400,
+              estimatedPrintTimeSeconds: 1800,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('benchy.gcode'), findsOneWidget);
+    expect(find.byTooltip('Aperçu 3D / Couches'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Aperçu 3D / Couches'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucune couche extrudée détectée.'), findsOneWidget);
+  });
 }

@@ -26,6 +26,8 @@ final notificationSinkProvider = Provider<NotificationSink>((ref) {
   return NotificationService();
 });
 
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 class ProfilesState {
   const ProfilesState({
     this.profiles = const [],

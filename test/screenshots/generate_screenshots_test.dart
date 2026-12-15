@@ -179,6 +179,7 @@ Widget _wrapDemo({
           .overrideWithValue(OctoFreePersistence(InMemoryAtomicJsonStore())),
       secretStoreProvider.overrideWithValue(InMemorySecretStore()),
       notificationSinkProvider.overrideWithValue(const NoopNotificationSink()),
+      clockProvider.overrideWithValue(() => DateTime(2026, 12, 11, 21, 0)),
       profilesProvider.overrideWith(
         () => ProfilesNotifier(
           initialState: const ProfilesState(

@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:octofree/core/gcode/gcode_3d_painter.dart';
@@ -222,6 +223,17 @@ class GcodePreviewDashboardCard extends ConsumerWidget {
   }
 }
 
+/// Scale recognizer prioritaire : gagne la Gesture Arena immédiatement face au
+/// `ListView` vertical et au `PageView` horizontal pour que la rotation 3D au
+/// doigt réponde sans jamais scroller ni changer d'onglet par erreur.
+class _EagerScaleGestureRecognizer extends ScaleGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
+}
+
 class Gcode3dPreviewDashboardCard extends ConsumerStatefulWidget {
   const Gcode3dPreviewDashboardCard({super.key, this.compact = false});
 
@@ -278,15 +290,39 @@ class _Gcode3dPreviewDashboardCardState
   void _onScaleUpdate(ScaleUpdateDetails details) {
     final lastFocalPoint = _lastFocalPoint;
     setState(() {
-      if (lastFocalPoint != null) {
+      if (details.pointerCount >= 2) {
+        _zoom = (_startZoom * details.scale).clamp(0.4, 5.0).toDouble();
+      } else if (lastFocalPoint != null) {
         final delta = details.focalPoint - lastFocalPoint;
-        _yawRad += delta.dx * 0.01;
-        _pitchRad =
-            (_pitchRad + delta.dy * 0.01).clamp(-1.45, 1.45).toDouble();
+        _yawRad += delta.dx * 0.0085;
+        _pitchRad = (_pitchRad + delta.dy * 0.0085)
+            .clamp(Gcode3dPainter.minPitchRad, Gcode3dPainter.maxPitchRad)
+            .toDouble();
       }
       _lastFocalPoint = details.focalPoint;
-      _zoom = (_startZoom * details.scale).clamp(0.4, 5.0).toDouble();
     });
+  }
+
+  void _openFullscreen({
+    required GcodeLayerIndex index,
+    required List<GcodeSegment3d> segments,
+    required PrinterProfile? profile,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _FullscreenGcode3dScreen(
+          index: index,
+          segments: segments,
+          zMax: _zMax,
+          bedWidthMm: profile?.bedWidthMm ?? 220,
+          bedDepthMm: profile?.bedDepthMm ?? 220,
+          bedOriginCenter: profile?.bedOriginCenter ?? false,
+          initialYawRad: _yawRad,
+          initialPitchRad: _pitchRad,
+          initialZoom: _zoom,
+        ),
+      ),
+    );
   }
 
   @override
@@ -304,12 +340,28 @@ class _Gcode3dPreviewDashboardCardState
     return _SectionCard(
       title: 'Aperçu 3D',
       icon: Icons.view_in_ar_rounded,
-      trailing: hasPreview && !_isDefaultView
-          ? IconButton(
-              tooltip: 'Recentrer la vue',
-              visualDensity: VisualDensity.compact,
-              onPressed: _resetView,
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+      trailing: hasPreview
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!_isDefaultView)
+                  IconButton(
+                    tooltip: 'Recentrer la vue',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _resetView,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                  ),
+                IconButton(
+                  tooltip: 'Plein écran 3D',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _openFullscreen(
+                    index: index,
+                    segments: segments,
+                    profile: profile,
+                  ),
+                  icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                ),
+              ],
             )
           : null,
       child: Column(
@@ -330,12 +382,29 @@ class _Gcode3dPreviewDashboardCardState
                               ?.copyWith(color: scheme.onSurfaceVariant),
                         ),
                       )
-                    : GestureDetector(
+                    : RawGestureDetector(
                         key: const Key('gcode3d-preview-gesture'),
                         behavior: HitTestBehavior.opaque,
-                        onScaleStart: _onScaleStart,
-                        onScaleUpdate: _onScaleUpdate,
-                        onDoubleTap: _resetView,
+                        gestures: <Type, GestureRecognizerFactory>{
+                          _EagerScaleGestureRecognizer:
+                              GestureRecognizerFactoryWithHandlers<
+                                  _EagerScaleGestureRecognizer>(
+                            _EagerScaleGestureRecognizer.new,
+                            (instance) {
+                              instance
+                                ..onStart = _onScaleStart
+                                ..onUpdate = _onScaleUpdate;
+                            },
+                          ),
+                          DoubleTapGestureRecognizer:
+                              GestureRecognizerFactoryWithHandlers<
+                                  DoubleTapGestureRecognizer>(
+                            DoubleTapGestureRecognizer.new,
+                            (instance) {
+                              instance.onDoubleTap = _resetView;
+                            },
+                          ),
+                        },
                         child: CustomPaint(
                           painter: Gcode3dPainter(
                             segments: segments,
@@ -353,7 +422,7 @@ class _Gcode3dPreviewDashboardCardState
                             zoom: _zoom,
                             lineColor: scheme.primary,
                             bedColor: scheme.outlineVariant
-                                .withValues(alpha: 0.4),
+                                .withValues(alpha: 0.45),
                           ),
                           child: const SizedBox.expand(),
                         ),
@@ -364,7 +433,7 @@ class _Gcode3dPreviewDashboardCardState
           if (hasPreview) ...[
             const SizedBox(height: 6),
             Text(
-              'Glissez pour pivoter • Pincez pour zoomer • Double-tap pour recentrer',
+              '1 doigt : pivoter • 2 doigts : zoomer • Double-tap : recentrer',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
@@ -372,6 +441,120 @@ class _Gcode3dPreviewDashboardCardState
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _FullscreenGcode3dScreen extends StatefulWidget {
+  const _FullscreenGcode3dScreen({
+    required this.index,
+    required this.segments,
+    required this.zMax,
+    required this.bedWidthMm,
+    required this.bedDepthMm,
+    required this.bedOriginCenter,
+    required this.initialYawRad,
+    required this.initialPitchRad,
+    required this.initialZoom,
+  });
+
+  final GcodeLayerIndex index;
+  final List<GcodeSegment3d> segments;
+  final double zMax;
+  final double bedWidthMm;
+  final double bedDepthMm;
+  final bool bedOriginCenter;
+  final double initialYawRad;
+  final double initialPitchRad;
+  final double initialZoom;
+
+  @override
+  State<_FullscreenGcode3dScreen> createState() =>
+      _FullscreenGcode3dScreenState();
+}
+
+class _FullscreenGcode3dScreenState extends State<_FullscreenGcode3dScreen> {
+  late double _yawRad;
+  late double _pitchRad;
+  late double _zoom;
+  double _startZoom = 1.0;
+  Offset? _lastFocalPoint;
+
+  @override
+  void initState() {
+    super.initState();
+    _yawRad = widget.initialYawRad;
+    _pitchRad = widget.initialPitchRad;
+    _zoom = widget.initialZoom;
+  }
+
+  void _resetView() {
+    setState(() {
+      _yawRad = Gcode3dPainter.defaultYawRad;
+      _pitchRad = Gcode3dPainter.defaultPitchRad;
+      _zoom = 1.0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Aperçu 3D'),
+        actions: [
+          IconButton(
+            tooltip: 'Recentrer la vue',
+            onPressed: _resetView,
+            icon: const Icon(Icons.restart_alt_rounded),
+          ),
+        ],
+      ),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onDoubleTap: _resetView,
+        onScaleStart: (details) {
+          _startZoom = _zoom;
+          _lastFocalPoint = details.focalPoint;
+        },
+        onScaleUpdate: (details) {
+          final last = _lastFocalPoint;
+          setState(() {
+            if (details.pointerCount >= 2) {
+              _zoom = (_startZoom * details.scale).clamp(0.4, 6.0).toDouble();
+            } else if (last != null) {
+              final delta = details.focalPoint - last;
+              _yawRad += delta.dx * 0.0085;
+              _pitchRad = (_pitchRad + delta.dy * 0.0085)
+                  .clamp(
+                    Gcode3dPainter.minPitchRad,
+                    Gcode3dPainter.maxPitchRad,
+                  )
+                  .toDouble();
+            }
+            _lastFocalPoint = details.focalPoint;
+          });
+        },
+        child: CustomPaint(
+          painter: Gcode3dPainter(
+            segments: widget.segments,
+            minX: widget.index.minX,
+            maxX: widget.index.maxX,
+            minY: widget.index.minY,
+            maxY: widget.index.maxY,
+            zMax: widget.zMax,
+            bedWidthMm: widget.bedWidthMm,
+            bedDepthMm: widget.bedDepthMm,
+            bedOriginCenter: widget.bedOriginCenter,
+            yawRad: _yawRad,
+            pitchRad: _pitchRad,
+            zoom: _zoom,
+            lineColor: scheme.primary,
+            bedColor: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+          child: const SizedBox.expand(),
+        ),
       ),
     );
   }

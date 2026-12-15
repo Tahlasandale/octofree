@@ -45,20 +45,9 @@ class GcodeSegment3d {
       'GcodeSegment3d(($x1, $y1, $z1) -> ($x2, $y2, $z2))';
 }
 
-class _ProjectedSegment {
-  _ProjectedSegment(this.p1, this.p2, this.depth);
-
-  final Offset p1;
-  final Offset p2;
-  final double depth;
-}
-
-/// 3D finished-object preview painter: projects the extrusion toolpaths of
-/// every layer (with their Z heights) into a rotatable wireframe.
-///
-/// Rotation is a yaw around Z followed by a pitch around X. Segments are
-/// drawn in three depth bands (far to near) with increasing opacity, which
-/// gives a readable sense of volume without a full hidden-line removal pass.
+/// 3D finished-object preview painter: projects complete extrusion layers with
+/// a stable bounding-sphere scale (zero zoom pumping during rotation), subtle
+/// perspective, bottom-to-top Z-height shading, and a gridded 3D build plate.
 class Gcode3dPainter extends CustomPainter {
   const Gcode3dPainter({
     required this.segments,
@@ -77,11 +66,16 @@ class Gcode3dPainter extends CustomPainter {
     this.bedColor = const Color(0x2E80868B),
   });
 
-  /// Vue 3/4 par défaut : yaw -35°, pitch 55° environ.
+  /// Vue 3/4 naturelle au-dessus du plateau : yaw -35°, pitch ~48°.
   static const double defaultYawRad = -0.6;
-  static const double defaultPitchRad = 0.95;
+  static const double defaultPitchRad = 0.85;
 
-  static const int defaultMaxSegments = 20000;
+  /// Limites de pitch naturelles (toujours au-dessus du plateau : 3° à 87°).
+  static const double minPitchRad = 0.05;
+  static const double maxPitchRad = 1.52;
+
+  static const int defaultMaxSegments = 12000;
+  static const int _zBands = 6;
 
   final List<GcodeSegment3d> segments;
   final double minX;
@@ -98,54 +92,134 @@ class Gcode3dPainter extends CustomPainter {
   final Color lineColor;
   final Color bedColor;
 
-  /// Extrait les segments d'extrusion de [index] en y apposant le Z de leur
-  /// couche, en les échantillonnant régulièrement pour ne pas dépasser
-  /// [maxSegments] (les gros fichiers dépassent vite les 100k segments).
+  /// Extrait les segments d'extrusion de [index] en préservant des **couches
+  /// complètes continues** (pour éviter les pointillés) tout en respectant le
+  /// budget [maxSegments] pour garantir 60 FPS sur mobile.
   static List<GcodeSegment3d> sampleExtrusionSegments(
     GcodeLayerIndex index, {
     int maxSegments = defaultMaxSegments,
   }) {
     final cap = maxSegments > 0 ? maxSegments : defaultMaxSegments;
+    if (index.layers.isEmpty) return const [];
 
+    // Compte les extrusions par couche.
+    final layerCounts = <int>[];
     var total = 0;
     for (final layer in index.layers) {
-      for (final segment in layer.segments) {
-        if (segment.isExtrusion) total++;
+      var c = 0;
+      for (final seg in layer.segments) {
+        if (seg.isExtrusion) c++;
       }
+      layerCounts.add(c);
+      total += c;
     }
     if (total == 0) return const [];
 
-    final stride = (total / cap).ceil();
-    final sampled = <GcodeSegment3d>[];
-    var seen = 0;
-    for (final layer in index.layers) {
-      for (final segment in layer.segments) {
-        if (!segment.isExtrusion) continue;
-        if (seen++ % stride == 0) {
-          sampled.add(
+    // Cas 1 : tout tient dans le budget -> on garde 100 % des segments continus.
+    if (total <= cap) {
+      final out = <GcodeSegment3d>[];
+      for (final layer in index.layers) {
+        for (final seg in layer.segments) {
+          if (!seg.isExtrusion) continue;
+          out.add(
             GcodeSegment3d(
-              x1: segment.x1,
-              y1: segment.y1,
+              x1: seg.x1,
+              y1: seg.y1,
               z1: layer.zHeight,
-              x2: segment.x2,
-              y2: segment.y2,
+              x2: seg.x2,
+              y2: seg.y2,
               z2: layer.zHeight,
             ),
           );
         }
       }
+      return out;
+    }
+
+    // Cas 2 : plusieurs couches -> on saute des couches entières régulièrement
+    // (en conservant toujours la première et la dernière couche) afin que
+    // chaque couche dessinée reste un contour continu sans trous.
+    final nonEmptyIndices = <int>[
+      for (var i = 0; i < layerCounts.length; i++)
+        if (layerCounts[i] > 0) i,
+    ];
+
+    if (nonEmptyIndices.length > 1) {
+      final avgPerLayer = total / nonEmptyIndices.length;
+      final targetLayers = math.max(2, (cap / math.max(1.0, avgPerLayer)).floor());
+      final selectedLayerIndices = <int>[];
+      if (targetLayers >= nonEmptyIndices.length) {
+        selectedLayerIndices.addAll(nonEmptyIndices);
+      } else {
+        for (var i = 0; i < targetLayers; i++) {
+          final pos = ((i * (nonEmptyIndices.length - 1)) / (targetLayers - 1))
+              .round();
+          final idx = nonEmptyIndices[pos];
+          if (selectedLayerIndices.isEmpty || selectedLayerIndices.last != idx) {
+            selectedLayerIndices.add(idx);
+          }
+        }
+      }
+
+      var selectedTotal = 0;
+      for (final idx in selectedLayerIndices) {
+        selectedTotal += layerCounts[idx];
+      }
+      final intraStride = selectedTotal > cap ? (selectedTotal / cap).ceil() : 1;
+
+      final sampled = <GcodeSegment3d>[];
+      var seen = 0;
+      for (final idx in selectedLayerIndices) {
+        final layer = index.layers[idx];
+        for (final seg in layer.segments) {
+          if (!seg.isExtrusion) continue;
+          if (intraStride == 1 || seen % intraStride == 0) {
+            sampled.add(
+              GcodeSegment3d(
+                x1: seg.x1,
+                y1: seg.y1,
+                z1: layer.zHeight,
+                x2: seg.x2,
+                y2: seg.y2,
+                z2: layer.zHeight,
+              ),
+            );
+          }
+          seen++;
+        }
+      }
+      return sampled;
+    }
+
+    // Cas 3 : une seule couche dépasse le budget -> stride régulier.
+    final stride = (total / cap).ceil();
+    final sampled = <GcodeSegment3d>[];
+    var seen = 0;
+    final onlyLayer = index.layers[nonEmptyIndices.first];
+    for (final seg in onlyLayer.segments) {
+      if (!seg.isExtrusion) continue;
+      if (seen++ % stride == 0) {
+        sampled.add(
+          GcodeSegment3d(
+            x1: seg.x1,
+            y1: seg.y1,
+            z1: onlyLayer.zHeight,
+            x2: seg.x2,
+            y2: seg.y2,
+            z2: onlyLayer.zHeight,
+          ),
+        );
+      }
     }
     return sampled;
   }
 
-  static const double _padding = 8.0;
+  static const double _padding = 10.0;
 
   ({
     double scale,
     double centerPxX,
     double centerPxY,
-    double bboxCenterX,
-    double bboxCenterY,
     double cosYaw,
     double sinYaw,
     double cosPitch,
@@ -153,6 +227,7 @@ class Gcode3dPainter extends CustomPainter {
     double centerX,
     double centerY,
     double centerZ,
+    double cameraDist,
   }) _layout(Size size) {
     final centerX = (minX + maxX) / 2.0;
     final centerY = (minY + maxY) / 2.0;
@@ -162,21 +237,6 @@ class Gcode3dPainter extends CustomPainter {
     final cosPitch = math.cos(pitchRad);
     final sinPitch = math.sin(pitchRad);
 
-    ({double x, double y, double depth}) project(
-      double x,
-      double y,
-      double z,
-    ) {
-      final dx = x - centerX;
-      final dy = y - centerY;
-      final dz = z - centerZ;
-      final x1 = dx * cosYaw - dy * sinYaw;
-      final y1 = dx * sinYaw + dy * cosYaw;
-      final y2 = y1 * cosPitch - dz * sinPitch;
-      final z2 = y1 * sinPitch + dz * cosPitch;
-      return (x: x1, y: z2, depth: y2);
-    }
-
     final availW = math.max(0.0, size.width - _padding * 2);
     final availH = math.max(0.0, size.height - _padding * 2);
     if (availW <= 0 || availH <= 0) {
@@ -184,8 +244,6 @@ class Gcode3dPainter extends CustomPainter {
         scale: 0.0,
         centerPxX: 0.0,
         centerPxY: 0.0,
-        bboxCenterX: 0.0,
-        bboxCenterY: 0.0,
         cosYaw: cosYaw,
         sinYaw: sinYaw,
         cosPitch: cosPitch,
@@ -193,35 +251,23 @@ class Gcode3dPainter extends CustomPainter {
         centerX: centerX,
         centerY: centerY,
         centerZ: centerZ,
+        cameraDist: 1000.0,
       );
     }
 
-    var projMinX = double.infinity;
-    var projMaxX = double.negativeInfinity;
-    var projMinY = double.infinity;
-    var projMaxY = double.negativeInfinity;
-    for (final cx in [minX, maxX]) {
-      for (final cy in [minY, maxY]) {
-        for (final cz in [0.0, zMax]) {
-          final p = project(cx, cy, cz);
-          projMinX = math.min(projMinX, p.x);
-          projMaxX = math.max(projMaxX, p.x);
-          projMinY = math.min(projMinY, p.y);
-          projMaxY = math.max(projMaxY, p.y);
-        }
-      }
-    }
-
-    final projW = math.max(1e-9, projMaxX - projMinX);
-    final projH = math.max(1e-9, projMaxY - projMinY);
-    final fitScale = math.min(availW / projW, availH / projH) * zoom;
+    // Rayon fixe basé sur la sphère englobante : zéro « pompage » de taille
+    // pendant la rotation au doigt.
+    final spanX = math.max(1e-6, maxX - minX);
+    final spanY = math.max(1e-6, maxY - minY);
+    final spanZ = math.max(1e-6, zMax);
+    final radius = math.sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ) / 2.0;
+    final fitScale = (math.min(availW, availH) / (2.0 * radius)) * 0.92 * zoom;
+    final cameraDist = math.max(120.0, radius * 4.8);
 
     return (
       scale: fitScale,
       centerPxX: size.width / 2.0,
       centerPxY: size.height / 2.0,
-      bboxCenterX: (projMinX + projMaxX) / 2.0,
-      bboxCenterY: (projMinY + projMaxY) / 2.0,
       cosYaw: cosYaw,
       sinYaw: sinYaw,
       cosPitch: cosPitch,
@@ -229,6 +275,7 @@ class Gcode3dPainter extends CustomPainter {
       centerX: centerX,
       centerY: centerY,
       centerZ: centerZ,
+      cameraDist: cameraDist,
     );
   }
 
@@ -240,8 +287,6 @@ class Gcode3dPainter extends CustomPainter {
       double scale,
       double centerPxX,
       double centerPxY,
-      double bboxCenterX,
-      double bboxCenterY,
       double cosYaw,
       double sinYaw,
       double cosPitch,
@@ -249,6 +294,7 @@ class Gcode3dPainter extends CustomPainter {
       double centerX,
       double centerY,
       double centerZ,
+      double cameraDist,
     }) layout,
   ) {
     final dx = x - layout.centerX;
@@ -256,11 +302,16 @@ class Gcode3dPainter extends CustomPainter {
     final dz = z - layout.centerZ;
     final x1 = dx * layout.cosYaw - dy * layout.sinYaw;
     final y1 = dx * layout.sinYaw + dy * layout.cosYaw;
-    final screenX = x1;
+    final depth = y1 * layout.cosPitch - dz * layout.sinPitch;
     final screenY = y1 * layout.sinPitch + dz * layout.cosPitch;
+
+    // Légère perspective douce pour le ressenti de volume.
+    final denom = math.max(layout.cameraDist * 0.25, layout.cameraDist + depth);
+    final persp = layout.cameraDist / denom;
+
     return Offset(
-      layout.centerPxX + (screenX - layout.bboxCenterX) * layout.scale,
-      layout.centerPxY - (screenY - layout.bboxCenterY) * layout.scale,
+      layout.centerPxX + x1 * persp * layout.scale,
+      layout.centerPxY - screenY * persp * layout.scale,
     );
   }
 
@@ -287,52 +338,37 @@ class Gcode3dPainter extends CustomPainter {
       return;
     }
 
-    final projected = <_ProjectedSegment>[];
-    var minDepth = double.infinity;
-    var maxDepth = double.negativeInfinity;
-    for (final segment in segments) {
-      final p1 = _projectToCanvas(
-        segment.x1,
-        segment.y1,
-        segment.z1,
-        layout,
-      );
-      final p2 = _projectToCanvas(
-        segment.x2,
-        segment.y2,
-        segment.z2,
-        layout,
-      );
-      final depth = (_depthOf(segment.x1, segment.y1, segment.z1, layout) +
-              _depthOf(segment.x2, segment.y2, segment.z2, layout)) /
-          2.0;
-      minDepth = math.min(minDepth, depth);
-      maxDepth = math.max(maxDepth, depth);
-      projected.add(_ProjectedSegment(p1, p2, depth));
-    }
+    // Zéro allocation par segment : on remplit directement _zBands Paths
+    // triés du bas (Z=0) vers le haut (Z=zMax) pour un ombrage de volume net.
+    final paths = List<Path>.generate(_zBands, (_) => Path(), growable: false);
+    final invZMax = zMax > 1e-6 ? 1.0 / zMax : 0.0;
 
-    final depthRange = math.max(1e-9, maxDepth - minDepth);
-    final band1Max = minDepth + depthRange / 3.0;
-    final band2Max = minDepth + depthRange * 2.0 / 3.0;
-    final paths = [Path(), Path(), Path()];
-    for (final seg in projected) {
-      // Petite profondeur = proche du spectateur (dessinée en dernier).
-      final band = seg.depth <= band1Max
-          ? 0
-          : seg.depth <= band2Max
-              ? 1
-              : 2;
+    for (final seg in segments) {
+      final p1 = _projectToCanvas(seg.x1, seg.y1, seg.z1, layout);
+      final p2 = _projectToCanvas(seg.x2, seg.y2, seg.z2, layout);
+      final zNorm = ((seg.z1 + seg.z2) * 0.5 * invZMax).clamp(0.0, 0.9999);
+      final band = (zNorm * _zBands).floor();
       paths[band]
-        ..moveTo(seg.p1.dx, seg.p1.dy)
-        ..lineTo(seg.p2.dx, seg.p2.dy);
+        ..moveTo(p1.dx, p1.dy)
+        ..lineTo(p2.dx, p2.dy);
     }
 
-    final strokeWidth = (layout.scale * 0.35).clamp(0.7, 2.2);
-    const bandAlphas = [0.95, 0.55, 0.25];
-    // Loin → proche : bande 2, puis 1, puis 0.
-    for (final band in [2, 1, 0]) {
+    final strokeWidth = (layout.scale * 0.42).clamp(0.85, 2.4);
+    final baseHsl = HSLColor.fromColor(lineColor);
+
+    // Dessin bas → haut : les couches basses sont légèrement plus sombres
+    // (ancrage sur le plateau), les couches hautes plus lumineuses.
+    for (var band = 0; band < _zBands; band++) {
+      final t = _zBands > 1 ? band / (_zBands - 1) : 1.0;
+      final shadedLightness =
+          (baseHsl.lightness * (0.68 + 0.42 * t)).clamp(0.18, 0.88);
+      final color = baseHsl
+          .withLightness(shadedLightness)
+          .toColor()
+          .withValues(alpha: 0.55 + 0.43 * t);
+
       final paint = Paint()
-        ..color = lineColor.withValues(alpha: bandAlphas[band])
+        ..color = color
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
@@ -341,39 +377,12 @@ class Gcode3dPainter extends CustomPainter {
     }
   }
 
-  double _depthOf(
-    double x,
-    double y,
-    double z,
-    ({
-      double scale,
-      double centerPxX,
-      double centerPxY,
-      double bboxCenterX,
-      double bboxCenterY,
-      double cosYaw,
-      double sinYaw,
-      double cosPitch,
-      double sinPitch,
-      double centerX,
-      double centerY,
-      double centerZ,
-    }) layout,
-  ) {
-    final dy = y - layout.centerY;
-    final dz = z - layout.centerZ;
-    final y1 = (x - layout.centerX) * layout.sinYaw + dy * layout.cosYaw;
-    return y1 * layout.cosPitch - dz * layout.sinPitch;
-  }
-
   void _drawBed(
     Canvas canvas,
     ({
       double scale,
       double centerPxX,
       double centerPxY,
-      double bboxCenterX,
-      double bboxCenterY,
       double cosYaw,
       double sinYaw,
       double cosPitch,
@@ -381,6 +390,7 @@ class Gcode3dPainter extends CustomPainter {
       double centerX,
       double centerY,
       double centerZ,
+      double cameraDist,
     }) layout,
   ) {
     if (bedWidthMm <= 0 || bedDepthMm <= 0) return;
@@ -403,9 +413,32 @@ class Gcode3dPainter extends CustomPainter {
     path.close();
 
     final fillPaint = Paint()
-      ..color = bedColor.withValues(alpha: bedColor.a * 0.4)
+      ..color = bedColor.withValues(alpha: bedColor.a * 0.35)
       ..style = PaintingStyle.fill;
     canvas.drawPath(path, fillPaint);
+
+    // Grille 3D légère (tous les 40 mm) pour ancrer la pièce sur le plateau.
+    const gridStep = 40.0;
+    final gridPath = Path();
+    for (var x = bedMinX + gridStep; x < bedMaxX; x += gridStep) {
+      final a = _projectToCanvas(x, bedMinY, 0, layout);
+      final b = _projectToCanvas(x, bedMaxY, 0, layout);
+      gridPath
+        ..moveTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy);
+    }
+    for (var y = bedMinY + gridStep; y < bedMaxY; y += gridStep) {
+      final a = _projectToCanvas(bedMinX, y, 0, layout);
+      final b = _projectToCanvas(bedMaxX, y, 0, layout);
+      gridPath
+        ..moveTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy);
+    }
+    final gridPaint = Paint()
+      ..color = bedColor.withValues(alpha: bedColor.a * 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7;
+    canvas.drawPath(gridPath, gridPaint);
 
     final borderPaint = Paint()
       ..color = bedColor.withValues(

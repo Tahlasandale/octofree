@@ -141,6 +141,50 @@ void main() {
         isEmpty,
       );
     });
+
+    test('preserves complete continuous layers on multi-layer cap including first and last', () {
+      final layers = List.generate(
+        10,
+        (li) => GcodeLayer(
+          index: li + 1,
+          zHeight: (li + 1) * 0.2,
+          startByte: li * 100,
+          endByte: (li + 1) * 100,
+          segments: [
+            for (var s = 0; s < 5; s++)
+              GcodeSegment(
+                x1: s.toDouble(),
+                y1: 0,
+                x2: s + 1.0,
+                y2: 0,
+                byteOffset: li * 100 + s,
+                isExtrusion: true,
+              ),
+          ],
+        ),
+      );
+      final multiIndex = GcodeLayerIndex(
+        layers: layers,
+        minX: 0,
+        maxX: 5,
+        minY: 0,
+        maxY: 5,
+        totalBytes: 1000,
+      );
+
+      final sampled = Gcode3dPainter.sampleExtrusionSegments(
+        multiIndex,
+        maxSegments: 20,
+      );
+      final zHeights = sampled.map((s) => s.z1).toSet();
+
+      // Garde 1re et dernière couche complètes (5 segments chacune, zéro trou).
+      expect(zHeights, contains(closeTo(0.2, 1e-6)));
+      expect(zHeights, contains(closeTo(2.0, 1e-6)));
+      expect(sampled.where((s) => (s.z1 - 0.2).abs() < 1e-6), hasLength(5));
+      expect(sampled.where((s) => (s.z1 - 2.0).abs() < 1e-6), hasLength(5));
+      expect(sampled.length, lessThanOrEqualTo(20));
+    });
   });
 
   group('Gcode3dPainter - projection', () {

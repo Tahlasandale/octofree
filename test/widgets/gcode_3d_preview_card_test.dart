@@ -125,6 +125,23 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
 
+    testWidgets('ouvre la vue 3D plein écran au clic sur le bouton dédié',
+        (tester) async {
+      await _pumpCard(
+        tester,
+        sessionState: OctoSessionState(
+          gcodeIndex: GcodeParser.parseString(_sampleGcode),
+        ),
+      );
+
+      expect(find.byTooltip('Plein écran 3D'), findsOneWidget);
+      await tester.tap(find.byTooltip('Plein écran 3D'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.text('Aperçu 3D'), findsOneWidget);
+    });
+
     testWidgets('affiche le placeholder sans G-code chargé', (tester) async {
       await _pumpCard(tester);
 

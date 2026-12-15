@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:octofree/core/api/octoprint_rest_client.dart';
 import 'package:octofree/core/gcode/gcode_3d_painter.dart';
 import 'package:octofree/core/gcode/gcode_layer_index.dart';
 import 'package:octofree/core/gcode/gcode_layer_painter.dart';
@@ -1446,7 +1447,7 @@ class MacrosDashboardCard extends ConsumerWidget {
   }
 }
 
-class TimelapsesDashboardCard extends ConsumerWidget {
+class TimelapsesDashboardCard extends ConsumerStatefulWidget {
   const TimelapsesDashboardCard({
     super.key,
     this.compact = false,
@@ -1457,11 +1458,36 @@ class TimelapsesDashboardCard extends ConsumerWidget {
   final TimelapseVideoControllerFactory? controllerFactory;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TimelapsesDashboardCard> createState() =>
+      _TimelapsesDashboardCardState();
+}
+
+class _TimelapsesDashboardCardState
+    extends ConsumerState<TimelapsesDashboardCard> {
+  TimelapseSortBy _sortBy = TimelapseSortBy.date;
+  bool _descending = true;
+
+  void _selectSort(TimelapseSortBy target) {
+    setState(() {
+      if (_sortBy == target) {
+        _descending = !_descending;
+      } else {
+        _sortBy = target;
+        _descending = true;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(octoSessionProvider);
     final notifier = ref.read(octoSessionProvider.notifier);
     final data = session.timelapseData;
-    final files = data.files;
+    final files = sortTimelapseFiles(
+      data.files,
+      sortBy: _sortBy,
+      descending: _descending,
+    );
 
     return _SectionCard(
       title: files.isEmpty ? 'Timelapses' : 'Timelapses (${files.length})',
@@ -1496,6 +1522,58 @@ class TimelapsesDashboardCard extends ConsumerWidget {
             },
             onSelectionChanged: (s) => notifier.setTimelapseMode(s.first),
           ),
+          if (files.length > 1) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  'Trier :',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: Text(
+                    _sortBy == TimelapseSortBy.date
+                        ? 'Date ${_descending ? '↓' : '↑'}'
+                        : 'Date',
+                  ),
+                  selected: _sortBy == TimelapseSortBy.date,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => _selectSort(TimelapseSortBy.date),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Durée (estimée via la taille du fichier)',
+                  child: ChoiceChip(
+                    label: Text(
+                      _sortBy == TimelapseSortBy.duration
+                          ? 'Durée ${_descending ? '↓' : '↑'}'
+                          : 'Durée',
+                    ),
+                    selected: _sortBy == TimelapseSortBy.duration,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _selectSort(TimelapseSortBy.duration),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: _descending
+                      ? 'Ordre décroissant (inverser)'
+                      : 'Ordre croissant (inverser)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _descending = !_descending),
+                  icon: Icon(
+                    _descending
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded,
+                    size: 18,
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           if (files.isEmpty)
             Text(
@@ -1518,7 +1596,7 @@ class TimelapsesDashboardCard extends ConsumerWidget {
                               title: f.name,
                               url: f.url!,
                               headers: session.authHeaders,
-                              controllerFactory: controllerFactory,
+                              controllerFactory: widget.controllerFactory,
                             ),
                           ),
                         );

@@ -231,5 +231,189 @@ void main() {
         expect(find.text('timelapse_$i.mp4'), findsOneWidget);
       }
     });
+
+    test('parseTimelapseDate & sortTimelapseFiles trient par date et durée', () {
+      expect(
+        parseTimelapseDate('2026-12-15 16:42'),
+        DateTime(2026, 12, 15, 16, 42),
+      );
+      expect(
+        parseTimelapseDate('15/12/2026 09:05'),
+        DateTime(2026, 12, 15, 9, 5),
+      );
+      expect(
+        parseTimelapseDate(null, fallbackName: 'benchy_20261214081500.mp4'),
+        DateTime(2026, 12, 14, 8, 15, 0),
+      );
+
+      const files = [
+        OctoTimelapseFile(
+          name: 'moyen.mp4',
+          dateText: '2026-12-12 10:00',
+          bytes: 5000000,
+        ),
+        OctoTimelapseFile(
+          name: 'recent_court.mp4',
+          dateText: '2026-12-15 18:00',
+          bytes: 1000000,
+        ),
+        OctoTimelapseFile(
+          name: 'ancien_long.mp4',
+          dateText: '2026-12-10 08:00',
+          bytes: 12000000,
+        ),
+      ];
+
+      expect(
+        sortTimelapseFiles(
+          files,
+          sortBy: TimelapseSortBy.date,
+          descending: true,
+        ).map((f) => f.name).toList(),
+        ['recent_court.mp4', 'moyen.mp4', 'ancien_long.mp4'],
+      );
+      expect(
+        sortTimelapseFiles(
+          files,
+          sortBy: TimelapseSortBy.date,
+          descending: false,
+        ).map((f) => f.name).toList(),
+        ['ancien_long.mp4', 'moyen.mp4', 'recent_court.mp4'],
+      );
+      expect(
+        sortTimelapseFiles(
+          files,
+          sortBy: TimelapseSortBy.duration,
+          descending: true,
+        ).map((f) => f.name).toList(),
+        ['ancien_long.mp4', 'moyen.mp4', 'recent_court.mp4'],
+      );
+      expect(
+        sortTimelapseFiles(
+          files,
+          sortBy: TimelapseSortBy.duration,
+          descending: false,
+        ).map((f) => f.name).toList(),
+        ['recent_court.mp4', 'moyen.mp4', 'ancien_long.mp4'],
+      );
+    });
+
+    testWidgets('permet de trier par date croissant/décroissant et par durée', (
+      tester,
+    ) async {
+      const files = [
+        OctoTimelapseFile(
+          name: 'moyen.mp4',
+          dateText: '2026-12-12 10:00',
+          bytes: 5000000,
+        ),
+        OctoTimelapseFile(
+          name: 'recent_court.mp4',
+          dateText: '2026-12-15 18:00',
+          bytes: 1000000,
+        ),
+        OctoTimelapseFile(
+          name: 'ancien_long.mp4',
+          dateText: '2026-12-10 08:00',
+          bytes: 12000000,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(
+              OctoFreePersistence(InMemoryAtomicJsonStore()),
+            ),
+            secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+            notificationSinkProvider.overrideWithValue(
+              const NoopNotificationSink(),
+            ),
+            profilesProvider.overrideWith(
+              () => ProfilesNotifier(
+                initialState: const ProfilesState(
+                  profiles: [
+                    PrinterProfile(
+                      id: 'p1',
+                      name: 'Ender 3 Pro',
+                      baseUrl: 'http://100.92.29.40',
+                    ),
+                  ],
+                  activeProfileId: 'p1',
+                  isLoaded: true,
+                ),
+              ),
+            ),
+            settingsProvider.overrideWith(
+              () => SettingsNotifier(initialSettings: const AppSettings()),
+            ),
+            octoSessionProvider.overrideWith(
+              () => OctoSessionNotifier(
+                initialState: const OctoSessionState(
+                  timelapseData: OctoTimelapseData(
+                    type: 'zchange',
+                    files: files,
+                  ),
+                ),
+                autoConnect: false,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: TimelapsesDashboardCard(
+                  controllerFactory: _pendingFactory,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      List<String> renderedOrder() => tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .map((t) => (t.title! as Text).data!)
+          .toList();
+
+      // Par défaut : Date décroissante (plus récent d'abord)
+      expect(find.text('Date ↓'), findsOneWidget);
+      expect(renderedOrder(), [
+        'recent_court.mp4',
+        'moyen.mp4',
+        'ancien_long.mp4',
+      ]);
+
+      // Tap sur Date -> Date croissante
+      await tester.tap(find.text('Date ↓'));
+      await tester.pump();
+      expect(find.text('Date ↑'), findsOneWidget);
+      expect(renderedOrder(), [
+        'ancien_long.mp4',
+        'moyen.mp4',
+        'recent_court.mp4',
+      ]);
+
+      // Tap sur Durée -> Durée décroissante (plus long / volumineux d'abord)
+      await tester.tap(find.text('Durée'));
+      await tester.pump();
+      expect(find.text('Durée ↓'), findsOneWidget);
+      expect(renderedOrder(), [
+        'ancien_long.mp4',
+        'moyen.mp4',
+        'recent_court.mp4',
+      ]);
+
+      // Tap à nouveau sur Durée -> Durée croissante
+      await tester.tap(find.text('Durée ↓'));
+      await tester.pump();
+      expect(find.text('Durée ↑'), findsOneWidget);
+      expect(renderedOrder(), [
+        'recent_court.mp4',
+        'moyen.mp4',
+        'ancien_long.mp4',
+      ]);
+    });
   });
 }

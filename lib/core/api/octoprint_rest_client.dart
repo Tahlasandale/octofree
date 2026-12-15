@@ -117,6 +117,8 @@ class OctoSystemCommand {
   }
 }
 
+enum TimelapseSortBy { date, duration }
+
 class OctoTimelapseFile {
   const OctoTimelapseFile({
     required this.name,
@@ -124,6 +126,7 @@ class OctoTimelapseFile {
     this.bytes,
     this.dateText,
     this.url,
+    this.durationSeconds,
   });
 
   final String name;
@@ -131,6 +134,7 @@ class OctoTimelapseFile {
   final int? bytes;
   final String? dateText;
   final String? url;
+  final double? durationSeconds;
 
   factory OctoTimelapseFile.fromJson(
     Map<String, dynamic> json, {
@@ -143,8 +147,116 @@ class OctoTimelapseFile {
       bytes: (json['bytes'] as num?)?.toInt(),
       dateText: json['date'] as String?,
       url: urlResolver != null ? urlResolver(rawUrl) : rawUrl,
+      durationSeconds: (json['duration'] as num?)?.toDouble(),
     );
   }
+}
+
+/// Extrait une [DateTime] depuis le champ `date` d'OctoPrint (ex. `"2026-12-15 16:42"`,
+/// `"15/12/2026 16:42"`) ou, en secours, depuis le suffixe `_YYYYMMDDHHMMSS.` du nom de fichier.
+DateTime? parseTimelapseDate(String? dateText, {String? fallbackName}) {
+  final raw = dateText?.trim();
+  if (raw != null && raw.isNotEmpty) {
+    final iso = DateTime.tryParse(raw);
+    if (iso != null) return iso;
+
+    final dmy = RegExp(
+      r'^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$',
+    ).firstMatch(raw);
+    if (dmy != null) {
+      final first = int.parse(dmy.group(1)!);
+      final second = int.parse(dmy.group(2)!);
+      final year = int.parse(dmy.group(3)!);
+      final hour = int.tryParse(dmy.group(4) ?? '') ?? 0;
+      final minute = int.tryParse(dmy.group(5) ?? '') ?? 0;
+      final sec = int.tryParse(dmy.group(6) ?? '') ?? 0;
+      // Si le second nombre dépasse 12, c'est du MM/DD/YYYY (locale EN OctoPrint)
+      final month = second > 12 ? first : second;
+      final day = second > 12 ? second : first;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return DateTime(year, month, day, hour, minute, sec);
+      }
+    }
+  }
+
+  if (fallbackName != null) {
+    final stamp = RegExp(
+      r'(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})',
+    ).firstMatch(fallbackName);
+    if (stamp != null) {
+      return DateTime(
+        int.parse(stamp.group(1)!),
+        int.parse(stamp.group(2)!),
+        int.parse(stamp.group(3)!),
+        int.parse(stamp.group(4)!),
+        int.parse(stamp.group(5)!),
+        int.parse(stamp.group(6)!),
+      );
+    }
+  }
+  return null;
+}
+
+/// Retourne la taille en octets d'un timelapse (`bytes` ou parsing de `sizeText`).
+int parseTimelapseSizeBytes(OctoTimelapseFile file) {
+  if (file.bytes != null) return file.bytes!;
+  final raw = file.sizeText?.trim().toUpperCase();
+  if (raw == null || raw.isEmpty) return 0;
+  final m = RegExp(r'([\d.,]+)\s*(B|KB|KIB|MB|MIB|GB|GIB)?').firstMatch(raw);
+  if (m == null) return 0;
+  final numVal = double.tryParse(m.group(1)!.replaceAll(',', '.')) ?? 0;
+  final unit = m.group(2) ?? 'B';
+  switch (unit) {
+    case 'KB':
+    case 'KIB':
+      return (numVal * 1024).round();
+    case 'MB':
+    case 'MIB':
+      return (numVal * 1024 * 1024).round();
+    case 'GB':
+    case 'GIB':
+      return (numVal * 1024 * 1024 * 1024).round();
+    default:
+      return numVal.round();
+  }
+}
+
+/// Trie une liste de timelapses par date ou par durée (durée explicite si présente,
+/// sinon taille en octets proportionnelle à la durée à bitrate constant).
+List<OctoTimelapseFile> sortTimelapseFiles(
+  List<OctoTimelapseFile> files, {
+  required TimelapseSortBy sortBy,
+  required bool descending,
+}) {
+  final sorted = List<OctoTimelapseFile>.of(files);
+  sorted.sort((a, b) {
+    int cmp;
+    switch (sortBy) {
+      case TimelapseSortBy.date:
+        final da = parseTimelapseDate(a.dateText, fallbackName: a.name);
+        final db = parseTimelapseDate(b.dateText, fallbackName: b.name);
+        if (da != null && db != null) {
+          cmp = da.compareTo(db);
+        } else if (da != null) {
+          cmp = 1;
+        } else if (db != null) {
+          cmp = -1;
+        } else {
+          cmp = (a.dateText ?? a.name).compareTo(b.dateText ?? b.name);
+        }
+      case TimelapseSortBy.duration:
+        if (a.durationSeconds != null && b.durationSeconds != null) {
+          cmp = a.durationSeconds!.compareTo(b.durationSeconds!);
+        } else {
+          cmp = parseTimelapseSizeBytes(a).compareTo(parseTimelapseSizeBytes(b));
+        }
+    }
+    if (cmp == 0) {
+      cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    }
+    return descending ? -cmp : cmp;
+  });
+  return sorted;
 }
 
 class OctoTimelapseData {

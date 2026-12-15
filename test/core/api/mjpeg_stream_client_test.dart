@@ -84,17 +84,23 @@ void main() {
       addTearDown(client.dispose);
 
       final frames = <Uint8List>[];
+      final firstFrameReceived = Completer<void>();
       final sub = client
           .connect(
             'http://octopi.local/webcam/?action=stream',
             headers: const {'X-Api-Key': 'KEY'},
           )
-          .listen(frames.add);
+          .listen((f) {
+            frames.add(f);
+            if (!firstFrameReceived.isCompleted) {
+              firstFrameReceived.complete();
+            }
+          });
 
       final frame = Uint8List.fromList([0xFF, 0xD8, 0x10, 0x20, 0xFF, 0xD9]);
       controller.add(frame);
 
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await firstFrameReceived.future.timeout(const Duration(seconds: 2));
       expect(frames, hasLength(1));
       expect(frames.single, frame);
 

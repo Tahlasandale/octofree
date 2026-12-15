@@ -119,7 +119,6 @@ class DashboardLayout {
         DashboardWidgetConfig(
           type: DashboardWidgetType.timelapses,
           visible: true,
-          compact: true,
         ),
         DashboardWidgetConfig(
           type: DashboardWidgetType.jobStatus,

@@ -160,5 +160,76 @@ void main() {
       expect(find.byType(TimelapsesDashboardCard), findsOneWidget);
       expect(find.byType(TimelapsePlayerScreen), findsNothing);
     });
+
+    testWidgets('affiche tous les timelapses sans limite même en mode compact', (
+      tester,
+    ) async {
+      final allFiles = List.generate(
+        6,
+        (i) => OctoTimelapseFile(
+          name: 'timelapse_${i + 1}.mp4',
+          url: 'http://octopi.local:5000/downloads/timelapse/timelapse_${i + 1}.mp4',
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(
+              OctoFreePersistence(InMemoryAtomicJsonStore()),
+            ),
+            secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+            notificationSinkProvider.overrideWithValue(
+              const NoopNotificationSink(),
+            ),
+            profilesProvider.overrideWith(
+              () => ProfilesNotifier(
+                initialState: const ProfilesState(
+                  profiles: [
+                    PrinterProfile(
+                      id: 'p1',
+                      name: 'Ender 3 Pro',
+                      baseUrl: 'http://100.92.29.40',
+                    ),
+                  ],
+                  activeProfileId: 'p1',
+                  isLoaded: true,
+                ),
+              ),
+            ),
+            settingsProvider.overrideWith(
+              () => SettingsNotifier(initialSettings: const AppSettings()),
+            ),
+            octoSessionProvider.overrideWith(
+              () => OctoSessionNotifier(
+                initialState: OctoSessionState(
+                  timelapseData: OctoTimelapseData(
+                    type: 'zchange',
+                    files: allFiles,
+                  ),
+                ),
+                autoConnect: false,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: TimelapsesDashboardCard(
+                  compact: true,
+                  controllerFactory: _pendingFactory,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Timelapses (6)'), findsOneWidget);
+      for (var i = 1; i <= 6; i++) {
+        expect(find.text('timelapse_$i.mp4'), findsOneWidget);
+      }
+    });
   });
 }

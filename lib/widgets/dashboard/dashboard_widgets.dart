@@ -1461,10 +1461,10 @@ class TimelapsesDashboardCard extends ConsumerWidget {
     final session = ref.watch(octoSessionProvider);
     final notifier = ref.read(octoSessionProvider.notifier);
     final data = session.timelapseData;
-    final files = compact ? data.files.take(3).toList() : data.files;
+    final files = data.files;
 
     return _SectionCard(
-      title: 'Timelapses',
+      title: files.isEmpty ? 'Timelapses' : 'Timelapses (${files.length})',
       icon: Icons.movie_creation_outlined,
       trailing: IconButton(
         tooltip: 'Actualiser les timelapses',
